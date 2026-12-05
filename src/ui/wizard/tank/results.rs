@@ -177,12 +177,17 @@ impl TankSection {
         // The fuller of CPU and powergrid, as a share of the ship's output.
         let share = |r: &Resource| r.output.filter(|&o| o > 0.0).map_or(0.0, |o| r.used / o);
         let full = share(&n.cpu).max(share(&n.powergrid));
+        // Used and what there is of it, which an ignored resource has no number for.
+        let of = |r: &Resource| {
+            r.output.map_or_else(
+                || format!("{:.0}, not counted", r.used),
+                |output| format!("{:.0} / {output:.0}", r.used),
+            )
+        };
         let fitting_tip = SharedString::from(format!(
-            "CPU {:.0} / {:.0}, powergrid {:.0} / {:.0}",
-            n.cpu.used,
-            n.cpu.output.unwrap_or(0.0),
-            n.powergrid.used,
-            n.powergrid.output.unwrap_or(0.0)
+            "CPU {}, powergrid {}",
+            of(&n.cpu),
+            of(&n.powergrid)
         ));
         let price = if o.price > 0.0 {
             format!(

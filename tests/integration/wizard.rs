@@ -674,3 +674,33 @@ fn a_tight_budget_still_leaves_room_for_rigs() {
         );
     }
 }
+
+/// The prices a search needs are those of everything it could try, whatever the budget and
+/// whatever has a price already: a budget leaves out what has no price, so asking only for the
+/// candidates of the budgeted search would never price the rest.
+#[test]
+fn the_types_to_price_do_not_depend_on_the_budget() {
+    let Some(all) = setup() else {
+        return;
+    };
+    let (catalog, engine, data) = all;
+    let fit = ship(catalog, "Nightmare");
+    let facts = facts(catalog, engine, data, &fit);
+    let choices = Choices {
+        layer: Layer::Shield,
+        goal: Goal::Repair,
+        budget: Budget {
+            each: None,
+            total: Some(2_000_000_000),
+        },
+        ..Choices::default()
+    };
+    let setup = Setup::new(catalog, data, &facts);
+    // Nothing has a price, so the budgeted search has nothing to try.
+    let budgeted = setup.tank_problem(engine, engine.all5(), &fit, &choices, &Prices::default());
+    assert!(budgeted.types().is_empty());
+    let types = setup.tank_types(engine, engine.all5(), &fit, &choices);
+    let rig = id(catalog, "Large Core Defense Operational Solidifier I");
+    let booster = id(catalog, "X-Large Shield Booster II");
+    assert!(types.contains(&rig) && types.contains(&booster));
+}

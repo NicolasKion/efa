@@ -23,3 +23,4 @@ mod stats;
 mod surroundings;
 mod validation;
 mod wizard;
+mod wizard_damage;

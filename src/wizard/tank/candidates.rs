@@ -90,6 +90,25 @@ impl Setup<'_> {
         }
     }
 
+    /// Every module and rig a search for the choices could try on `fit`, whatever the budget
+    /// and whatever has a price yet: what to fetch prices for before searching. A budget
+    /// leaves out what has no price, so the budgeted search's own candidates would never get
+    /// the rest priced.
+    pub fn tank_types(
+        &self,
+        engine: &Engine,
+        pilot: &Pilot,
+        fit: &Fit,
+        choices: &Choices,
+    ) -> HashSet<TypeId> {
+        let open = Choices {
+            budget: crate::wizard::Budget::default(),
+            ..*choices
+        };
+        self.tank_problem(engine, pilot, fit, &open, &Prices::default())
+            .types()
+    }
+
     /// The search for the choices' tank on `fit`. Its positions are empty when the layer and
     /// the rigs have no room.
     pub fn tank_problem(
@@ -158,6 +177,7 @@ impl Setup<'_> {
             rigs,
             prices: known,
             max_total: choices.budget.total.map(|max| max as f64),
+            limits: choices.limits,
             fit: next,
             pilot: pilot.clone(),
             layer,

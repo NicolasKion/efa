@@ -35,7 +35,7 @@ use crate::{
         tank::{Choices, Found, Numbers, Outcome, Problem, Progress},
     },
 };
-use controls::controls_column;
+pub(super) use controls::controls_column;
 use text::slot_word;
 
 /// Tanks the search lists.
@@ -117,6 +117,9 @@ pub(in crate::ui) struct TankSection {
     /// Budgets, typed as "75m" or "1.5b", with presets under them.
     budget_each: Entity<InputState>,
     budget_total: Entity<InputState>,
+    /// The CPU and powergrid the search may use: empty for the ship's, "Ignore" or an amount.
+    limit_cpu: Entity<InputState>,
+    limit_power: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -139,6 +142,34 @@ impl TankSection {
         };
         let budget_each = input(choices.budget.each, window, cx);
         let budget_total = input(choices.budget.total, window, cx);
+        let limit = |limit: crate::wizard::Limit, window: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                let mut state = InputState::new(window, cx).placeholder("Ship's");
+                if limit != crate::wizard::Limit::Ship {
+                    state.set_value(limit.label(), window, cx);
+                }
+                state
+            })
+        };
+        let limit_cpu = limit(choices.limits.cpu, window, cx);
+        let limit_power = limit(choices.limits.powergrid, window, cx);
+        // Typing a limit sets it; text that is not one leaves it as it was.
+        let on_limit = |cx: &mut Context<Self>,
+                        field: &Entity<InputState>,
+                        set: fn(&mut Choices, crate::wizard::Limit)| {
+            cx.subscribe(
+                field,
+                move |this: &mut Self, input, event: &InputEvent, cx| {
+                    if !matches!(event, InputEvent::Change) {
+                        return;
+                    }
+                    let text = input.read(cx).value().to_string();
+                    if let Some(limit) = crate::wizard::Limit::parse(&text) {
+                        this.change(cx, |c| set(c, limit));
+                    }
+                },
+            )
+        };
         // Typing a budget sets it; text that is not an amount leaves it as it was.
         let on_type = |cx: &mut Context<Self>,
                        field: &Entity<InputState>,
@@ -165,6 +196,8 @@ impl TankSection {
         let subscriptions = vec![
             on_type(cx, &budget_each, |c, v| c.budget.each = v),
             on_type(cx, &budget_total, |c, v| c.budget.total = v),
+            on_limit(cx, &limit_cpu, |c, v| c.limits.cpu = v),
+            on_limit(cx, &limit_power, |c, v| c.limits.powergrid = v),
         ];
         let mut section = Self {
             shared,
@@ -184,6 +217,8 @@ impl TankSection {
             target: Target::Same,
             budget_each,
             budget_total,
+            limit_cpu,
+            limit_power,
             _subscriptions: subscriptions,
         };
         section.measure();
@@ -333,7 +368,13 @@ impl TankSection {
         }
         // Prices first, for every module and rig the search may try, so budgets and prices go
         // by real numbers rather than whatever happened to be fetched already.
-        let types = problem.types();
+        let shared = &self.shared;
+        let types = shared.setup().tank_types(
+            &shared.loaded.engine,
+            &shared.pilot,
+            &shared.fit,
+            &self.choices,
+        );
         // The next fit starts from what was searched with.
         let choices = self.choices;
         self.shared

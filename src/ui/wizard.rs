@@ -5,6 +5,7 @@
 //! module, so another one slots in beside the tank without touching it. The logic is in
 //! [`crate::wizard`].
 
+mod damage;
 mod tank;
 
 use std::rc::Rc;
@@ -129,6 +130,7 @@ struct Stat {
 /// A section's entity.
 enum Panel {
     Tank(Entity<tank::TankSection>),
+    Damage(Entity<damage::DamageSection>),
 }
 
 impl Panel {
@@ -144,24 +146,36 @@ impl Panel {
                     cx.new(|cx| tank::TankSection::new(shared, choices, prices, window, cx)),
                 )
             }
+            Section::Damage => {
+                let hub = shared.hub.read(cx);
+                let choices = hub.saved.settings.wizard.damage;
+                let prices = Rc::clone(&hub.prices);
+                let shared = Rc::clone(shared);
+                Panel::Damage(
+                    cx.new(|cx| damage::DamageSection::new(shared, choices, prices, window, cx)),
+                )
+            }
         }
     }
 
     fn section(&self) -> Section {
         match self {
             Panel::Tank(_) => Section::Tank,
+            Panel::Damage(_) => Section::Damage,
         }
     }
 
     fn view(&self) -> AnyView {
         match self {
             Panel::Tank(e) => e.clone().into(),
+            Panel::Damage(e) => e.clone().into(),
         }
     }
 
     fn focus(&self, cx: &App) -> FocusHandle {
         match self {
             Panel::Tank(e) => e.read(cx).focus.clone(),
+            Panel::Damage(e) => e.read(cx).focus.clone(),
         }
     }
 
@@ -169,6 +183,7 @@ impl Panel {
     fn summary(&self, cx: &App) -> SharedString {
         match self {
             Panel::Tank(e) => e.read(cx).summary(),
+            Panel::Damage(e) => e.read(cx).summary(),
         }
     }
 
@@ -176,18 +191,21 @@ impl Panel {
     fn stats(&self, cx: &App) -> Vec<Stat> {
         match self {
             Panel::Tank(e) => e.read(cx).stats(),
+            Panel::Damage(e) => e.read(cx).stats(),
         }
     }
 
     fn set_target(&self, target: Target, cx: &mut App) {
         match self {
             Panel::Tank(e) => e.update(cx, |t, cx| t.set_target(target, cx)),
+            Panel::Damage(e) => e.update(cx, |t, cx| t.set_target(target, cx)),
         }
     }
 
     fn icon(&self) -> AssetIcon {
         match self {
             Panel::Tank(_) => AssetIcon::Shield,
+            Panel::Damage(_) => AssetIcon::Crosshair,
         }
     }
 }
@@ -436,13 +454,15 @@ impl WizardDialog {
         let tip = SharedString::from(format!("Ctrl+{n}: {summary}"));
         h_flex()
             .id(SharedString::from(format!("wizard-section-{section:?}")))
-            .h(px(24.))
+            .h(px(28.))
             .gap_1p5()
-            .px_2()
-            .rounded(px(4.))
+            .px_3()
+            .rounded(theme.radius)
             .cursor_pointer()
             .when(current, |d| {
-                d.bg(theme.secondary).text_color(theme.foreground)
+                d.bg(theme.background)
+                    .text_color(theme.foreground)
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
             })
             .when(!current, |d| {
                 d.text_color(theme.muted_foreground)
@@ -466,48 +486,77 @@ impl WizardDialog {
         let stats = self.panel().map_or_default(|p| p.stats(cx));
         let theme = cx.theme();
         let catalog = &self.shared.loaded.catalog;
+        // What the fit has now: each number under its name.
         let stats = stats.into_iter().enumerate().map(|(i, s)| {
             let tip = s.tip.clone();
-            h_flex()
+            v_flex()
                 .id(SharedString::from(format!("wizard-stat-{i}")))
-                .gap_1p5()
-                .child(div().text_color(theme.muted_foreground).child(s.label))
-                .child(s.value)
+                .items_end()
+                .child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(theme.muted_foreground)
+                        .child(s.label.to_uppercase()),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child(s.value),
+                )
                 .tip(tip)
         });
         h_flex()
             .flex_none()
             .flex_wrap()
             .items_center()
-            .gap_x_4()
-            .gap_y_1()
-            .px_2()
-            .py_1()
-            .min_h(px(32.))
+            .gap_x_5()
+            .gap_y_2()
+            .px_3()
+            .py_2()
+            .min_h(px(56.))
             .border_b_1()
             .border_color(theme.border)
             .bg(theme.title_bar)
             .child(
                 h_flex()
                     .min_w_0()
-                    .gap_1p5()
+                    .gap_2p5()
                     .child(widgets::icon_box(
                         catalog,
                         &self.shared.loaded.icons,
                         Icon::Type(self.shared.facts.ship),
-                        20.,
+                        36.,
                     ))
-                    .child(div().truncate().child(self.shared.fit.name.clone()))
                     .child(
-                        div()
-                            .flex_none()
-                            .text_color(theme.muted_foreground)
-                            .child(catalog.name(self.shared.facts.ship)),
+                        v_flex()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .child(self.shared.fit.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(catalog.name(self.shared.facts.ship)),
+                            ),
                     ),
             )
-            .child(h_flex().gap_1().children(tabs))
+            .child(
+                h_flex()
+                    .gap_0p5()
+                    .p_0p5()
+                    .rounded(theme.radius_lg)
+                    .bg(theme.secondary)
+                    .children(tabs),
+            )
             .child(div().flex_1())
-            .child(h_flex().gap_4().children(stats))
+            .child(h_flex().gap_5().children(stats))
     }
 
     /// A strip under the header when the fit is no longer what the wizard works on.
@@ -607,19 +656,23 @@ fn field(title: &str, control: impl IntoElement, cx: &App) -> Div {
         .child(div().flex_1().min_w_0().child(control))
 }
 
-/// A titled set of fields, the title over a hairline like the stats pane's headers.
+/// A titled set of fields as a card: a small quiet title over the fields, set off from the
+/// column behind it.
 fn fieldset(title: &str, rows: Vec<AnyElement>, cx: &App) -> Div {
     let theme = cx.theme();
     v_flex()
-        .gap_1()
+        .gap_1p5()
+        .p_2p5()
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background)
         .child(
             div()
-                .pb_0p5()
-                .border_b_1()
-                .border_color(theme.border)
-                .text_xs()
+                .text_size(px(10.))
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .child(title.to_owned()),
+                .text_color(theme.muted_foreground)
+                .child(title.to_uppercase()),
         )
         .children(rows)
 }

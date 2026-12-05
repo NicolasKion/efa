@@ -79,6 +79,32 @@ impl Mutation {
         }
     }
 
+    /// Every rolled attribute with where it could have gone, in the mutaplasmid's order, for
+    /// showing the item the way the game's own window does.
+    pub fn rolls(&self, catalog: &Catalog) -> Vec<Roll> {
+        let mutas = &catalog.mutaplasmids;
+        let Some(muta) = mutas.get(self.mutaplasmid) else {
+            return Vec::new();
+        };
+        muta.ranges
+            .iter()
+            .filter_map(|&(attr, _)| {
+                let value = *self.attrs.get(&attr)?;
+                let limits = mutas.limits(self.mutaplasmid, self.base, attr)?;
+                let info = mutas.attrs.get(&attr)?;
+                Some(Roll {
+                    attr,
+                    name: roll_label(&info.name),
+                    value,
+                    base: limits.base,
+                    low: limits.low(),
+                    high: limits.high(),
+                    high_is_good: info.high_is_good,
+                })
+            })
+            .collect()
+    }
+
     /// The attributes as the muta text format writes them: by name, alphabetically.
     pub fn render_attrs(&self, catalog: &Catalog) -> String {
         let mut named: Vec<(String, f64)> = self
@@ -96,6 +122,89 @@ impl Mutation {
             .collect::<Vec<_>>()
             .join(", ")
     }
+}
+
+/// One rolled attribute of a mutated item.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Roll {
+    pub attr: i32,
+    /// The attribute in words, for when the game has no name for it.
+    pub name: String,
+    pub value: f64,
+    /// The unmutated value.
+    pub base: f64,
+    /// The lowest and highest value the mutaplasmid can roll.
+    pub low: f64,
+    pub high: f64,
+    pub high_is_good: bool,
+}
+
+impl Roll {
+    /// How far the roll is from the unmutated value, as a share of it. Zero for a zero base.
+    pub fn change(&self) -> f64 {
+        if self.base == 0.0 {
+            0.0
+        } else {
+            self.value / self.base - 1.0
+        }
+    }
+
+    /// Whether the roll made the item better. None when it left the value where it was.
+    pub fn better(&self) -> Option<bool> {
+        let moved = self.value - self.base;
+        (moved.abs() > self.base.abs() * 1e-9).then_some((moved > 0.0) == self.high_is_good)
+    }
+
+    /// How good the roll is, the way `MutaMarket` and the game's bars have it: 0 for the
+    /// unmutated value, 1 for the best the mutaplasmid can roll and -1 for the worst.
+    pub fn fraction(&self) -> f64 {
+        let (best, worst) = if self.high_is_good {
+            (self.high, self.low)
+        } else {
+            (self.low, self.high)
+        };
+        let moved = self.value - self.base;
+        // How far towards an end of the range the roll went. Zero when the end is where the
+        // unmutated value is.
+        let towards = |end: f64| {
+            let span = end - self.base;
+            if span.abs() > f64::EPSILON {
+                (moved / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        match self.better() {
+            Some(true) => towards(best),
+            Some(false) => -towards(worst),
+            None => 0.0,
+        }
+    }
+}
+
+/// A mutated attribute's internal name in words: the common ones as the game says them, the
+/// rest with their camel case taken apart.
+fn roll_label(name: &str) -> String {
+    match name {
+        "cpu" => return "CPU usage".to_owned(),
+        "power" => return "Powergrid usage".to_owned(),
+        "damageMultiplier" => return "Damage modifier".to_owned(),
+        "speedMultiplier" => return "Rate of fire".to_owned(),
+        "capacitorNeed" => return "Activation cost".to_owned(),
+        _ => {}
+    }
+    let mut words = String::new();
+    for (i, c) in name.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            words.push(' ');
+            words.extend(c.to_lowercase());
+        } else if i == 0 {
+            words.extend(c.to_uppercase());
+        } else {
+            words.push(c);
+        }
+    }
+    words
 }
 
 /// The name a fitted item shows: the abyssal type's, or with pyfa's "Include more information in
@@ -139,6 +248,37 @@ fn python_float(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_roll_knows_which_way_is_better() {
+        // CPU, where less is better, rolled a tenth down in a range of 0.8 to 1.5 times.
+        let cpu = Roll {
+            attr: 50,
+            name: roll_label("cpu"),
+            value: 27.0,
+            base: 30.0,
+            low: 24.0,
+            high: 45.0,
+            high_is_good: false,
+        };
+        assert_eq!(cpu.name, "CPU usage");
+        assert_eq!(cpu.better(), Some(true));
+        assert!((cpu.change() + 0.1).abs() < 1e-9);
+        // Half way from the unmutated 30 to the best roll of 24.
+        assert!((cpu.fraction() - 0.5).abs() < 1e-9);
+        let worse = Roll {
+            value: 45.0,
+            ..cpu.clone()
+        };
+        assert!((worse.fraction() + 1.0).abs() < 1e-9);
+        let same = Roll { value: 30.0, ..cpu };
+        assert_eq!(same.better(), None);
+        assert!(same.fraction().abs() < 1e-9);
+        assert_eq!(
+            roll_label("missileDamageMultiplierBonus"),
+            "Missile damage multiplier bonus"
+        );
+    }
 
     #[test]
     fn floats_print_like_pyfa() {

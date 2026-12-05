@@ -2,18 +2,23 @@
 //! the rest of it alone. No UI here; the wizard dialog shows and applies what this works out.
 //!
 //! A section turns its choices into a [`Change`]: modules it takes off and modules it puts on,
-//! by rack position. The tank section is the only one so far; another concern goes in a module
-//! of its own beside [`tank`].
+//! by rack position. There are two: [`tank`] and [`damage`]. Another concern goes in a module
+//! of its own beside them.
 //!
 //! Items are found by their T1 name and tried through their variations, so a new meta item or a
 //! renamed faction one is picked up without a list of type IDs.
 
+pub mod damage;
 pub mod tank;
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::engine::{Limit, Limits};
 use crate::{
     data::{Catalog, ItemType, Slot, TypeId},
     dogma::{attr, group},
@@ -68,14 +73,16 @@ pub enum Section {
     #[default]
     #[serde(alias = "Loadout", alias = "Rigs")]
     Tank,
+    Damage,
 }
 
 impl Section {
-    pub const ALL: [Self; 1] = [Self::Tank];
+    pub const ALL: [Self; 2] = [Self::Tank, Self::Damage];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Tank => "Tank",
+            Self::Damage => "Damage",
         }
     }
 }
@@ -88,6 +95,7 @@ pub type Tab = Section;
 #[serde(default)]
 pub struct Remembered {
     pub tank: tank::Choices,
+    pub damage: damage::Choices,
 }
 
 /// The name the store saves [`Remembered`] under. Older saves hold the guided wizard's bling
@@ -543,6 +551,30 @@ impl<'a> Setup<'a> {
             .type_info(id)
             .and_then(|i| i.attr(attr))
             .unwrap_or(0.0)
+    }
+}
+
+/// How far a search is, shared with the UI, which can also call it off.
+#[derive(Debug, Default)]
+pub struct Progress {
+    done: AtomicUsize,
+    total: AtomicUsize,
+    cancel: AtomicBool,
+}
+
+impl Progress {
+    /// Roughly how much of the search is done, 0 to 1.
+    pub fn fraction(&self) -> f32 {
+        let total = self.total.load(Ordering::Relaxed).max(1);
+        (self.done.load(Ordering::Relaxed) as f32 / total as f32).min(1.0)
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
     }
 }
 

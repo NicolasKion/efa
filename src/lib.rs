@@ -17,6 +17,7 @@ pub mod icons;
 pub mod implant_set;
 pub mod item_data;
 pub mod market;
+pub mod mutamarket;
 pub mod net;
 pub mod overrides;
 pub mod pack;

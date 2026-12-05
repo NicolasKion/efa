@@ -64,14 +64,16 @@ impl TankSection {
             .into_any_element(),
         );
         v_flex()
-            .gap_4()
-            .child(fieldset("Search", search, cx))
-            .child(fieldset("Module kinds", vec![self.kinds(cx)], cx))
+            .gap_2()
+            .child(fieldset("Goal", search, cx))
+            .child(fieldset("Modules", vec![self.kinds(cx)], cx))
             .child(fieldset(
-                "Budget",
+                "Limits",
                 vec![
                     self.budget(false, cx).into_any_element(),
                     self.budget(true, cx).into_any_element(),
+                    self.limit(false, cx).into_any_element(),
+                    self.limit(true, cx).into_any_element(),
                 ],
                 cx,
             ))
@@ -214,14 +216,14 @@ impl TankSection {
                 self.budget_total.clone(),
                 Budget::TOTAL,
                 self.choices.budget.total,
-                "Whole tank",
+                "Total ISK",
             )
         } else {
             (
                 self.budget_each.clone(),
                 Budget::EACH,
                 self.choices.budget.each,
-                "Per module",
+                "ISK each",
             )
         };
         let this = cx.weak_entity();
@@ -271,6 +273,77 @@ impl TankSection {
                         .child(Input::new(input).xsmall().suffix(muted("ISK", cx).pr_1())),
                 )
                 .child(menu),
+            cx,
+        )
+    }
+
+    /// How much CPU or powergrid the search may use, on one line: empty for what the ship has,
+    /// "Ignore" for no limit, or an amount for the whole fit.
+    fn limit(&self, power: bool, cx: &mut Context<Self>) -> Div {
+        use crate::wizard::Limit;
+        let (field_state, current, title, unit) = if power {
+            (
+                self.limit_power.clone(),
+                self.choices.limits.powergrid,
+                "Powergrid",
+                "MW",
+            )
+        } else {
+            (self.limit_cpu.clone(), self.choices.limits.cpu, "CPU", "tf")
+        };
+        let this = cx.weak_entity();
+        let input = field_state.clone();
+        let menu = Button::new(SharedString::from(format!(
+            "wizard-tank-limit-presets-{power}"
+        )))
+        .ghost()
+        .xsmall()
+        .tab_stop(false)
+        .icon(IconName::ChevronDown)
+        .tooltip("Ship's or ignore")
+        .dropdown_menu(move |mut menu, _, _| {
+            for (label, preset) in [("Ship's", Limit::Ship), ("Ignore", Limit::Ignored)] {
+                let (this, field_state) = (this.clone(), field_state.clone());
+                menu = menu.item(
+                    PopupMenuItem::new(label)
+                        .checked(preset == current)
+                        .on_click(move |_, window, cx| {
+                            field_state.update(cx, |f, cx| f.set_value(preset.label(), window, cx));
+                            let _ = this.update(cx, |this, cx| {
+                                this.change(cx, |c| {
+                                    if power {
+                                        c.limits.powergrid = preset;
+                                    } else {
+                                        c.limits.cpu = preset;
+                                    }
+                                });
+                            });
+                        }),
+                );
+            }
+            menu
+        });
+        let suffix = if matches!(current, Limit::Fixed(_)) {
+            unit
+        } else {
+            ""
+        };
+        field(
+            title,
+            h_flex()
+                .id(SharedString::from(format!("wizard-tank-limit-{power}")))
+                .gap_0p5()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&input).xsmall().suffix(muted(suffix, cx).pr_1())),
+                )
+                .child(menu)
+                .tip(
+                    "Empty counts what the ship has. \"Ignore\" lets sets through however much \
+                     they take. An amount is the most the whole fit may use, whatever the ship has",
+                ),
             cx,
         )
     }
@@ -403,7 +476,13 @@ impl TankSection {
 }
 
 /// The controls in a column that scrolls, the search pinned at its foot.
-pub(super) fn controls_column(controls: Div, search: Div, width: f32, side: Hsla, cx: &App) -> Div {
+pub(in crate::ui::wizard) fn controls_column(
+    controls: Div,
+    search: Div,
+    width: f32,
+    side: Hsla,
+    cx: &App,
+) -> Div {
     let theme = cx.theme();
     v_flex()
         .w(px(width))

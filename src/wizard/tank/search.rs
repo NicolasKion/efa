@@ -31,7 +31,10 @@ struct State {
 /// The best tanks for the problem, best first, at most `keep` of them. Empty when nothing fits
 /// or the search was called off.
 pub fn optimise(engine: &Engine, problem: &Problem, progress: &Progress, keep: usize) -> Found {
-    let Some(bench) = engine.tank_bench(&problem.fit, &problem.pilot) else {
+    let Some(bench) = engine
+        .tank_bench(&problem.fit, &problem.pilot)
+        .map(|bench| bench.limited(problem.limits))
+    else {
         return Found::default();
     };
     let bench = &bench;
@@ -294,7 +297,9 @@ pub fn score(
     modules: &[&Candidate],
     rigs: &[RigCandidate],
 ) -> Option<Outcome> {
-    let mut bench = engine.tank_bench(&problem.fit, &problem.pilot)?;
+    let mut bench = engine
+        .tank_bench(&problem.fit, &problem.pilot)?
+        .limited(problem.limits);
     try_score(&mut bench, problem, modules, rigs).ok()
 }
 

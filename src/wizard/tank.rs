@@ -12,7 +12,6 @@ mod search;
 use std::{
     collections::{HashMap, HashSet},
     ops::AddAssign,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +23,7 @@ use crate::{
     fit::{Fit, Module, ModuleState},
 };
 
+pub use super::Progress;
 pub use search::{optimise, score};
 
 /// What a tank is tuned for.
@@ -75,6 +75,8 @@ pub struct Choices {
     /// Take off the tank modules and rigs fitted on the layer and search their slots too,
     /// rather than only the free ones.
     pub refit: bool,
+    /// The CPU and powergrid the tanks may use.
+    pub limits: crate::wizard::Limits,
 }
 
 impl Default for Choices {
@@ -86,6 +88,7 @@ impl Default for Choices {
             repairers: None,
             budget: Budget::default(),
             refit: true,
+            limits: crate::wizard::Limits::default(),
         }
     }
 }
@@ -151,6 +154,8 @@ pub struct Problem {
     pub prices: HashMap<TypeId, f64>,
     /// The most the whole tank may cost, in ISK.
     pub max_total: Option<f64>,
+    /// The CPU and powergrid the tanks may use.
+    pub limits: crate::wizard::Limits,
 }
 
 impl Problem {
@@ -414,30 +419,6 @@ pub struct Found {
     pub rejected: Rejected,
     /// With a number of repairers chosen, how many the results have when fewer fit.
     pub repairers_short: Option<usize>,
-}
-
-/// How far a search is, shared with the UI, which can also call it off.
-#[derive(Debug, Default)]
-pub struct Progress {
-    done: AtomicUsize,
-    total: AtomicUsize,
-    cancel: AtomicBool,
-}
-
-impl Progress {
-    /// Roughly how much of the search is done, 0 to 1.
-    pub fn fraction(&self) -> f32 {
-        let total = self.total.load(Ordering::Relaxed).max(1);
-        (self.done.load(Ordering::Relaxed) as f32 / total as f32).min(1.0)
-    }
-
-    pub fn cancel(&self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
-
-    pub fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed)
-    }
 }
 
 #[cfg(test)]
