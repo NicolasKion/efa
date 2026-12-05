@@ -315,6 +315,14 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     command!(
         "Help",
+        "Keyboard Shortcuts",
+        Keyboard,
+        "keys cheat sheet hotkeys bindings help",
+        KeyboardShortcuts,
+        always
+    ),
+    command!(
+        "Help",
         "Check for Updates",
         RefreshCw,
         "version release upgrade",

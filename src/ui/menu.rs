@@ -84,6 +84,7 @@ gpui_kit::actions!(
         ToggleOverrides,
         CheckUpdates,
         About,
+        KeyboardShortcuts,
         SearchEverything,
     ]
 );
@@ -143,6 +144,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-e", ExportToEve, Some(CONTEXT)),
         // Not pyfa's: the universal search, where editors have their command palette.
         KeyBinding::new("ctrl-shift-p", SearchEverything, Some(CONTEXT)),
+        // The cheat sheet, where programs have their help.
+        KeyBinding::new("f1", KeyboardShortcuts, Some(CONTEXT)),
     ]);
     macro_rules! bind_numbered {
         ($cx:ident; $(($tab:ident, $item:ident, $index:expr, $key:literal)),*) => {
@@ -249,6 +252,9 @@ impl Efa {
                 }
             }))
             .on_action(cx.listener(|_, _: &About, window, cx| Efa::open_about(window, cx)))
+            .on_action(cx.listener(|g, _: &KeyboardShortcuts, window, cx| {
+                g.open_shortcuts(window, cx);
+            }))
             .on_action(cx.listener(|g, _: &CheckUpdates, _, cx| g.check_updates_now(cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
             .on_action(cx.listener(|g, _: &NextTab, _, cx| g.cycle_tab(true, cx)))
@@ -589,6 +595,11 @@ fn help_menu(menu: PopupMenu, _: Flags) -> PopupMenu {
             .on_click(|_, _, cx| cx.open_url(FORUM_URL)),
     )
     .separator()
+    .item(command(
+        AssetIcon::Keyboard,
+        "Keyboard Shortcuts",
+        KeyboardShortcuts,
+    ))
     .item(command(
         IconName::RefreshCw,
         "Check for Updates",

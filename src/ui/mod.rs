@@ -33,6 +33,7 @@ mod prices;
 mod profile_editor;
 mod profile_menus;
 mod selection;
+mod shortcuts;
 mod side;
 mod splash;
 mod stats;
