@@ -2,7 +2,7 @@
 //! fighter tubes, calibration, then gauges for fitting resources and the bay the open tab is about.
 
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
-use gpui_kit::{App, IntoElement, ParentElement, Styled, div};
+use gpui_kit::{App, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder};
 
 use super::{AdditionsTab, Pane, Section, format, ids, muted, tip, title, warn};
 use crate::{
@@ -42,14 +42,15 @@ pub(super) fn section(p: &Pane<'_>, cx: &App) -> Section {
             .chain([("calibration", icon::CALIBRATION, calibration, "Calibration")])
             .map(|(key, icon_id, slots, text)| {
                 let total = slots.total.unwrap_or(0);
+                let count = format!("{}/{total}", slots.used);
+                let changed = p.changed(&format!("res-{key}-count"), &count);
                 h_flex()
                     .gap_1()
                     .child(p.icon_tip(format!("res-{key}"), icon_id, 24., text))
-                    .child(warn(
-                        format!("{}/{total}", slots.used),
-                        slots.used > total,
-                        cx,
-                    ))
+                    .child(
+                        warn(count, slots.used > total, cx)
+                            .when(changed, |d| d.text_color(p.changed_color())),
+                    )
             }),
     );
 
@@ -79,6 +80,12 @@ pub(super) fn section(p: &Pane<'_>, cx: &App) -> Section {
         };
         let over = r.output.is_some_and(|out| r.used > out + 1e-6);
         let fill: Rgb = if over { p.palette.red } else { p.palette.green };
+        let amounts = format!(
+            "{}/{}{unit}",
+            format::amount(r.used, prec, 0, 9),
+            format::amount(out, prec, 0, 9)
+        );
+        let changed = p.changed(&format!("res-{key}-value"), &amounts);
         h_flex()
             .w_full()
             .gap_1()
@@ -89,14 +96,7 @@ pub(super) fn section(p: &Pane<'_>, cx: &App) -> Section {
                     .min_w_0()
                     .child(tip(
                         format!("res-{key}-value"),
-                        muted(
-                            format!(
-                                "{}/{}{unit}",
-                                format::amount(r.used, prec, 0, 9),
-                                format::amount(out, prec, 0, 9)
-                            ),
-                            cx,
-                        ),
+                        muted(amounts, cx).when(changed, |d| d.text_color(p.changed_color())),
                         format!("{:.1}/{out:.1}", r.used),
                     ))
                     .child(

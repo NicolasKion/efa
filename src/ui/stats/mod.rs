@@ -9,7 +9,11 @@ mod price;
 mod resources;
 pub(super) mod text;
 
-use std::{collections::HashSet, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use gpui_kit::component::{
     ActiveTheme, IconName, Sizable,
@@ -80,6 +84,20 @@ pub(in crate::ui) struct Pane<'a> {
     character_implants: &'a [crate::data::TypeId],
     /// The fit's implants and boosters count against the cargo hold.
     implants_in_cargo: bool,
+    compare: Compare<'a>,
+}
+
+/// The figures a pane showed, by the key each is drawn under.
+type Figures = HashMap<String, String>;
+
+/// How a pane's figures stand against another fit's, for a preview that marks what changed.
+#[derive(Clone, Copy)]
+enum Compare<'a> {
+    Off,
+    /// Note every figure down: the pane of the fit to compare with, drawn only for this.
+    Record(&'a RefCell<Figures>),
+    /// Mark the figures that read differently here.
+    Against(&'a Figures),
 }
 
 /// The view a window that only shows sections draws them in: effective HP, firepower.
@@ -113,6 +131,7 @@ impl<'a> Pane<'a> {
             target_profiles: Rc::default(),
             character_implants: &[],
             implants_in_cargo: false,
+            compare: Compare::Off,
         }
     }
 }
@@ -195,6 +214,35 @@ pub(in crate::ui) fn render_sections(
 }
 
 impl Pane<'_> {
+    /// Whether the figure drawn under `key` reads differently than in the fit compared with.
+    fn changed(&self, key: &str, text: &str) -> bool {
+        match self.compare {
+            Compare::Off => false,
+            Compare::Record(figures) => {
+                figures.borrow_mut().insert(key.to_owned(), text.to_owned());
+                false
+            }
+            Compare::Against(figures) => figures.get(key).is_some_and(|was| was != text),
+        }
+    }
+
+    /// The color of a figure that changed.
+    fn changed_color(&self) -> gpui_kit::Hsla {
+        super::widgets::color(self.palette.yellow)
+    }
+
+    /// A figure with its hover text, marked when it changed.
+    fn value(
+        &self,
+        key: impl Into<String>,
+        text: impl Into<String>,
+        hover: impl Into<SharedString>,
+    ) -> Stateful<Div> {
+        let (key, text) = (key.into(), text.into());
+        let changed = self.changed(&key, &text);
+        tip(key, text, hover).when(changed, |d| d.text_color(self.changed_color()))
+    }
+
     fn icon(&self, icon_id: i32, size: f32) -> Div {
         icon_box(
             &self.loaded.catalog,
@@ -262,7 +310,7 @@ impl Efa {
     pub(super) fn stats_panel(&self, loaded: &Loaded, cx: &mut Context<Self>) -> impl IntoElement {
         let character = self.character_bar(loaded, cx);
         let theme = cx.theme();
-        let (Some(stats), Some(fit)) = (&self.stats, self.fit()) else {
+        let (Some(own_stats), Some(own_fit)) = (&self.stats, self.fit()) else {
             return v_flex()
                 .size_full()
                 .bg(theme.sidebar)
@@ -270,7 +318,9 @@ impl Efa {
                 .child(character)
                 .into_any_element();
         };
-        let pane = Pane {
+        let damage_patterns = Rc::new(self.saved.damage_patterns.clone());
+        let target_profiles = Rc::new(self.saved.target_profiles.clone());
+        let pane_of = |stats, fit| Pane {
             loaded,
             stats,
             fit,
@@ -281,10 +331,11 @@ impl Efa {
             prices_updating: self.prices_fetch.is_some(),
             price_totals: self.saved.settings.price_totals,
             factor_reload: self.saved.settings.factor_reload,
-            damage_patterns: Rc::new(self.saved.damage_patterns.clone()),
-            target_profiles: Rc::new(self.saved.target_profiles.clone()),
+            damage_patterns: Rc::clone(&damage_patterns),
+            target_profiles: Rc::clone(&target_profiles),
             character_implants: self.character_implants(),
             implants_in_cargo: self.saved.settings.preferences.general.implants_in_cargo,
+            compare: Compare::Off,
         };
         let which: Vec<SectionKind> = SectionKind::ALL
             .into_iter()
@@ -294,6 +345,22 @@ impl Efa {
             efa: cx.weak_entity(),
             collapsed: &self.collapsed_sections,
         };
+        // A subsystem previewed in the picker shows its fit's stats, with what differs from the
+        // fit's own marked: those are drawn once unseen, to note their figures down.
+        let own_figures = self.subsystem_preview.as_ref().map(|_| {
+            let figures = RefCell::new(Figures::new());
+            let mut own = pane_of(own_stats, own_fit);
+            own.compare = Compare::Record(&figures);
+            drop(render_sections(&own, &which, None, cx));
+            figures.into_inner()
+        });
+        let mut pane = match &self.subsystem_preview {
+            Some(preview) => pane_of(&preview.stats, &preview.fit),
+            None => pane_of(own_stats, own_fit),
+        };
+        if let Some(figures) = &own_figures {
+            pane.compare = Compare::Against(figures);
+        }
         let sections = render_sections(&pane, &which, Some(&controls), cx);
         v_flex()
             .size_full()

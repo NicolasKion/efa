@@ -158,6 +158,12 @@ pub(super) fn apply(fit: &mut Fit, action: Action, env: &EditEnv) -> Outcome {
                 }
             }
         }
+        Action::SetSubsystem(type_id) => {
+            if !fit.set_subsystem(&loaded.catalog, type_id) {
+                return Outcome::skipped();
+            }
+            out.structural = true;
+        }
         Action::Swap(a, b) => {
             match (a, b) {
                 (RowRef::Module(slot_a, i), RowRef::Module(slot_b, j)) if slot_a == slot_b => {

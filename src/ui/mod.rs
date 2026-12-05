@@ -236,6 +236,10 @@ pub struct Efa {
     calc_generation: u64,
     /// The fitting view's column widths and Miscellanea texts, as last worked out.
     fitting_cache: Option<columns::FittingCache>,
+    /// The subsystems the fitting view's ship takes, as last listed.
+    subsystem_cache: Option<fitting::SubsystemCache>,
+    /// The fit with the picker's subsystem under the pointer, shown instead of the fit itself.
+    subsystem_preview: Option<fitting::SubsystemPreview>,
     /// The types every saved fit uses, as of a calculation generation.
     fit_types: Option<(u64, Rc<HashSet<TypeId>>)>,
     /// The fittings browser's lines, and what they were listed from.
@@ -356,6 +360,8 @@ impl Efa {
 
         let mut subscriptions = subscriptions;
         subscriptions.push(cx.observe(&hub, |g, _, cx| g.pull(cx)));
+        // The subsystem picker fills in once the item data lands.
+        subscriptions.push(item_data::observe_data(cx));
         let update_notice = (role == Role::Main).then(|| {
             let updates = hub.read(cx).updates.clone();
             cx.new(|cx| updates::UpdateNotice::new(updates, cx))
@@ -413,6 +419,8 @@ impl Efa {
             column_layout: columns::Layout::default(),
             calc_generation: 0,
             fitting_cache: None,
+            subsystem_cache: None,
+            subsystem_preview: None,
             fit_types: None,
             filtered_cache: None,
             browser_cache: None,
@@ -473,6 +481,8 @@ impl Efa {
     fn recompute(&mut self) {
         let Some(loaded) = self.loaded() else { return };
         self.calc_generation += 1;
+        // A preview is of the fit as it was.
+        self.subsystem_preview = None;
         self.follow_globals();
         let options = crate::engine::CalcOptions {
             factor_reload: self.saved.settings.factor_reload,

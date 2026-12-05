@@ -20,6 +20,7 @@ mod port;
 mod prices;
 mod profiles;
 mod stats;
+mod subsystems;
 mod surroundings;
 mod validation;
 mod wizard;

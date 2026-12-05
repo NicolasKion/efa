@@ -155,7 +155,7 @@ pub(super) fn firepower(p: &Pane<'_>, controls: Option<&Controls<'_>>, cx: &App)
             full: spool.full + pure,
         };
         let mark = if has_spool(spool) { SPOOL_MARK } else { "" };
-        tip(
+        p.value(
             format!("fp-{key}"),
             format!(
                 "{}{mark}{suffix}",
@@ -396,7 +396,7 @@ pub(super) fn outgoing(p: &Pane<'_>) -> Section {
                 .flex_1()
                 .items_center()
                 .child(p.icon(icon_id, 24.))
-                .child(tip(
+                .child(p.value(
                     format!("out-{key}"),
                     format!("{}{mark} {unit}", format::amount(value, PREC, 0, 0)),
                     hover,

@@ -97,6 +97,7 @@ Legend: `[x]` done, `[~]` partial, `[ ]` missing. "refine:" names the engine API
 - [x] Column: projection range (projectionRange.py), refine places the projector that far from the target's surface
 - [x] Column: target resists, damp scan res (targetResists.py, dampScanRes.py): pyfa shows these in the graphs' target list only, where efa has them too
 - [x] Strategic cruiser subsystem slot changes reflected live (fittingView.py), refine: get_stat_*_slots handles it
+- [x] Subsystem picker (efa extra): over a strategic cruiser's racks, a row per subsystem slot (core, defensive, offensive, propulsion) with its three subsystems side by side and the fitted one marked; a click fits one in place of the row's other. Each shows one icon for what it is for (the cloak for the covert one, the weapon for a weapon one, an afterburner for the Wake Limiter) and, in green and red, the slots and hardpoints fitting it would win and lose against the one fitted. Hovering one shows the fit as it would be with it: the racks and the stats pane are drawn from a copy that has it fitted, until the pointer leaves, with what it changes in amber (the figures of the stats pane that read differently, the subsystem's row and the slots it adds). Its hover card shows the slots it gives and what it adds flat out as chips, counts the fitted modules that would be left without a slot and lists the role and skill bonuses
 - [x] T3 destroyer stance/mode switching (builtinContextMenus/shipModeChange.py), refine: set_stance
 - [x] Ship row context menu (fittingView.py)
 

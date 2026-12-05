@@ -73,6 +73,11 @@ pub fn traits_text(loaded: &Loaded, data: &ItemData, ship: TypeId) -> Option<Str
     Some(text::plain(&text::traits_html(&loaded.catalog, traits)))
 }
 
+/// One bonus of a trait section without its markup.
+pub fn bonus_text(bonus: &crate::item_data::Bonus) -> String {
+    text::plain(&bonus.text.replace('\u{00B7}', "\u{2022} "))
+}
+
 /// An item's description as plain text.
 pub fn description_text(data: &ItemData, id: TypeId) -> Option<String> {
     let description = data.type_info(id)?.description.as_ref()?;

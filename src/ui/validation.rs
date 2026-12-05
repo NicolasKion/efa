@@ -33,7 +33,12 @@ pub(super) fn flag(el: Stateful<Div>, why: SharedString, danger: Hsla) -> Statef
 impl Efa {
     /// What is wrong with an item of the current fit, one reason per line.
     pub(super) fn problems_of(&self, loaded: &Loaded, item: ItemRef) -> Option<SharedString> {
-        let stats = self.stats.as_ref()?;
+        // A previewed subsystem shows what it would break.
+        let stats = self
+            .subsystem_preview
+            .as_ref()
+            .map(|p| &p.stats)
+            .or(self.stats.as_ref())?;
         let lines: Vec<String> = stats
             .validation
             .of(item)

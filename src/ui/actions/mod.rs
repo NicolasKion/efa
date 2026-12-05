@@ -97,6 +97,8 @@ pub enum Action {
     FillClone(Slot, usize),
     /// Put an item at a rack position, replacing what is there.
     Place(Slot, usize, TypeId),
+    /// Fit a subsystem in place of the one in its subsystem slot.
+    SetSubsystem(TypeId),
     /// Swap two positions of the same rack; either may be empty.
     Swap(RowRef, RowRef),
     /// Copy a fitted module or rig, charge, state and mutation included, into an empty
@@ -357,6 +359,7 @@ fn apply_action(fit: &mut Fit, action: Action, env: &EditEnv) -> Outcome {
         | Action::SetRah(..)
         | Action::Remove(..)
         | Action::Place(..)
+        | Action::SetSubsystem(..)
         | Action::Swap(..)
         | Action::Clone(..)
         | Action::SwapType(..)

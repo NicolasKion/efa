@@ -6,7 +6,7 @@ use std::fmt::Write;
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::{App, IntoElement, ParentElement, Styled, div, px};
 
-use super::{Pane, Section, format, muted, tip, title};
+use super::{Pane, Section, format, muted, title};
 use crate::{engine::Cap, ui::widgets::icon};
 
 pub(super) fn capacitor(p: &Pane<'_>) -> Section {
@@ -33,14 +33,14 @@ pub(super) fn capacitor(p: &Pane<'_>) -> Section {
                 .child(
                     h_flex()
                         .child("Total: ")
-                        .child(tip(
+                        .child(p.value(
                             "cap-total",
                             format::amount(amount, 3, 0, 9),
                             capacity_hover,
                         ))
                         .child(" GJ"),
                 )
-                .child(h_flex().child(state).child(time)),
+                .child(p.value("cap-state", format!("{state}{time}"), "")),
         );
 
     // refine's neutralizer resistance is the share resisted; pyfa's attribute is what gets through.
@@ -81,12 +81,12 @@ pub(super) fn capacitor(p: &Pane<'_>) -> Section {
         .child(
             v_flex()
                 .items_center()
-                .child(tip(
+                .child(p.value(
                     "cap-delta",
                     format!("{} GJ/s", format::signed(delta, 3, 0, 0)),
                     delta_hover,
                 ))
-                .child(tip(
+                .child(p.value(
                     "cap-resist",
                     format!("{}%", format::amount(d.neut_resist * 100.0, 3, 0, 0)),
                     resist_hover,
@@ -256,7 +256,7 @@ pub(super) fn targeting(p: &Pane<'_>, cx: &App) -> Section {
                 h_flex()
                     .gap_1()
                     .child(muted(format!("{name}:"), cx).w(px(76.)))
-                    .child(tip(format!("misc-{name}"), value, hover))
+                    .child(p.value(format!("misc-{name}"), value, hover))
             }))
     };
     let body = h_flex()

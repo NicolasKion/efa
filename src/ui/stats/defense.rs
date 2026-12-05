@@ -8,6 +8,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     h_flex, v_flex,
 };
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{AnyElement, App, ClickEvent, IntoElement, ParentElement, Styled, div, px};
 
 use super::{Controls, MenuFn, Pane, Section, format, ids, muted, tip, title};
@@ -68,7 +69,13 @@ fn gauge_row(
             fractions
                 .into_iter()
                 .zip(DAMAGE_COLORS)
-                .map(|(f, fill)| gauge(f, fill, format!("{:.1}%", f * 100.0), 0.)),
+                .enumerate()
+                .map(|(i, (f, fill))| {
+                    let percent = format!("{:.1}%", f * 100.0);
+                    let changed = p.changed(&format!("resist-{key}-{i}"), &percent);
+                    gauge(f, fill, percent, 0.)
+                        .when(changed, |g| g.border_1().border_color(p.changed_color()))
+                }),
         )
         .child(h_flex().w(px(VALUE)).justify_center().child(value))
         .into_any_element()
@@ -84,11 +91,12 @@ pub(super) fn resistances(p: &Pane<'_>, controls: Option<&Controls<'_>>, cx: &Ap
     };
     let header = h_flex()
         .child(title(format!("Resistances ({label}: ")))
-        .child(tip(
-            "resist-total",
-            title(format::amount(total, 3, 0, 9)),
-            hover,
-        ))
+        .child({
+            let total = format::amount(total, 3, 0, 9);
+            let changed = p.changed("resist-total", &total);
+            tip("resist-total", title(total), hover)
+                .when(changed, |d| d.text_color(p.changed_color()))
+        })
         .child(title(")"))
         .into_any_element();
 
@@ -145,12 +153,13 @@ pub(super) fn resistances(p: &Pane<'_>, controls: Option<&Controls<'_>>, cx: &Ap
             value as i64,
             if factor.is_finite() { factor } else { 0.0 }
         );
-        let value = tip(
-            format!("resist-value-{name}"),
-            format::amount(value, 3, 0, 9),
-            hover,
-        )
-        .into_any_element();
+        let value = p
+            .value(
+                format!("resist-value-{name}"),
+                format::amount(value, 3, 0, 9),
+                hover,
+            )
+            .into_any_element();
         body = body.child(gauge_row(p, name, icon_id, text, layer.resists, value));
     }
 
@@ -231,12 +240,13 @@ pub(super) fn recharge(p: &Pane<'_>) -> Section {
             format!("Spool up: {pre:.1}-{full:.1}")
         });
         let mark = if spool.is_some() { "\u{02e2}" } else { "" };
-        tip(key, format!("{amount:.1}{mark}{unit}"), hover).into_any_element()
+        p.value(key, format!("{amount:.1}{mark}{unit}"), hover)
+            .into_any_element()
     };
     let row = |name: &'static str, icon_id: i32, text: &str, tank: crate::engine::Tank| {
         let passive = if name == "sustained" {
             let value = s.tank.passive_shield * shield;
-            tip(
+            p.value(
                 "recharge-passive",
                 format!("{}{unit}", format::amount(value, 3, 0, 9)),
                 format!("{value:.3}"),

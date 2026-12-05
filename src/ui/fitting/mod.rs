@@ -1,6 +1,7 @@
 //! The middle: the fit's slots as a table, and the additions pane under it.
 
 mod menu;
+mod subsystems;
 
 use std::rc::Rc;
 
@@ -25,6 +26,7 @@ use super::{
 use menu::{MenuSnapshot, item_menu, ship_menu_builder};
 
 pub(super) use menu::ship_entries;
+pub(super) use subsystems::{Cache as SubsystemCache, Preview as SubsystemPreview};
 
 use crate::{
     data::{Slot, TypeId},
@@ -90,12 +92,19 @@ impl Efa {
         };
         let no_stats = Stats::default();
         self.refresh_fitting_cache(loaded, window);
+        let subsystem_rows = self.subsystem_rows(loaded, ship, cx);
         let layout = self.column_layout;
-        let fit = &self.saved.fits[current];
-        let stats = self.stats.as_ref().unwrap_or(&no_stats);
+        let own_fit: &Fit = &self.saved.fits[current];
+        let own_stats = self.stats.as_ref().unwrap_or(&no_stats);
+        // While the pointer is on a subsystem of the picker, the rows show the fit with it.
+        let (fit, stats) = self
+            .subsystem_preview
+            .as_ref()
+            .map_or((own_fit, own_stats), |p| (&p.fit, &p.stats));
         let rows = fitting_rows(fit, stats, self.rack_style());
 
         let table_head = Self::column_header(loaded, layout, cx);
+        let picker = self.subsystem_picker(loaded, &subsystem_rows, own_fit, own_stats, cx);
 
         let body: Vec<AnyElement> = rows
             .iter()
@@ -132,6 +141,7 @@ impl Efa {
                             .on_key_down(cx.listener(|g, event: &KeyDownEvent, _, cx| {
                                 g.fitting_key(event, cx);
                             }))
+                            .children(picker)
                             .children(body)
                             .children(stats.problems.iter().map(|p| {
                                 div().px_2().text_color(cx.theme().danger).child(p.clone())
@@ -197,6 +207,7 @@ impl Efa {
             Row::Header { .. } | Row::Separator | Row::ModeHeader | Row::Mode(_) => None,
         }
         .filter(|_| self.saved.settings.preferences.general.color_by_slot)
+        .filter(|_| !self.preview_changes(row, fit))
         .and_then(|slot| {
             let tint = match slot {
                 Slot::High => theme.danger,
@@ -214,6 +225,10 @@ impl Efa {
             .px_1()
             .gap_1()
             .when_some(slot_tint, Styled::bg)
+            // What a previewed subsystem changes: itself and the slots it adds.
+            .when(self.preview_changes(row, fit), |r| {
+                r.bg(color(self.palette.yellow).opacity(0.18))
+            })
             .when(selected, |r| r.bg(theme.table_active))
             // A bar down the left edge marks modules linked by grouping.
             .when(linked, |r| {
@@ -365,6 +380,26 @@ impl Efa {
                 };
                 item_row_behaviour(base, loaded, item, ship, cx)
             }
+        }
+    }
+
+    /// Whether `row` of the previewed `fit` is there because of the subsystem previewed: the
+    /// subsystem itself, or a slot the fit does not have without it.
+    fn preview_changes(&self, row: Row, fit: &Fit) -> bool {
+        let Some(preview) = &self.subsystem_preview else {
+            return false;
+        };
+        match row {
+            Row::Item(RowRef::Subsystem(i)) => fit.subsystems.get(i) == Some(&preview.id()),
+            Row::Empty(slot, pos) | Row::Item(RowRef::Module(slot, pos)) => {
+                let own = self
+                    .stats
+                    .as_ref()
+                    .and_then(|s| s.slots(slot).total)
+                    .unwrap_or(0);
+                matches!(slot, Slot::High | Slot::Mid | Slot::Low) && pos >= own as usize
+            }
+            _ => false,
         }
     }
 

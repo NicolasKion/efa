@@ -320,6 +320,29 @@ impl Fit {
         ]
     }
 
+    /// Fit a subsystem in place of the one in its subsystem slot, or as the first in it. False
+    /// when it is fitted already or is no subsystem.
+    pub fn set_subsystem(&mut self, catalog: &Catalog, type_id: TypeId) -> bool {
+        let Some(group) = crate::subsystems::slot_group(catalog, type_id) else {
+            return false;
+        };
+        let in_slot = self
+            .subsystems
+            .iter()
+            .position(|&s| crate::subsystems::slot_group(catalog, s) == Some(group));
+        match in_slot {
+            Some(i) if self.subsystems[i] == type_id => false,
+            Some(i) => {
+                self.subsystems[i] = type_id;
+                true
+            }
+            None => {
+                self.subsystems.push(type_id);
+                true
+            }
+        }
+    }
+
     /// Add whatever this type is to the fit, the way double-clicking it in pyfa does. Returns false
     /// if it is not something a fit can hold.
     pub fn add(&mut self, catalog: &Catalog, type_id: TypeId) -> bool {
