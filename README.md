@@ -30,6 +30,9 @@ scripts/fetch-data.sh        # latest deimos dump into data/eve
 cargo run --release          # or: cargo run --release -- some-fit.eft
 ```
 
+`efa --edit some-fit.eft` imports the file as a new fit and keeps the two tied: every change to
+the fit is written back to the file as EFT text, for the program that made the file to pick up.
+
 refine needs nightly Rust; `rust-toolchain.toml` pins a version that builds it.
 
 ## EVE data

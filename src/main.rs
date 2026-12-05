@@ -19,13 +19,22 @@ fn main() {
     efa::errors::install_panic_hook();
     efa::errors::queue_last_crash();
     efa::desktop::install();
-    // An EFT file given on the command line is imported as a new fit.
-    let import = first.map(|path| {
-        std::fs::read_to_string(&path).unwrap_or_else(|e| {
+    // An EFT file given on the command line is imported as a new fit. After `--edit` the fit
+    // stays tied to the file: every change to it is written back, for the program that made
+    // the file to pick up.
+    let edit = first.as_deref() == Some("--edit".as_ref());
+    let file = if edit { args.next() } else { first };
+    if edit && file.is_none() {
+        eprintln!("usage: efa --edit <fit.eft>");
+        std::process::exit(2);
+    }
+    let import = file.as_ref().map(|path| {
+        std::fs::read_to_string(path).unwrap_or_else(|e| {
             eprintln!("{}: {e}", PathBuf::from(path).display());
             std::process::exit(1);
         })
     });
+    let edited = file.filter(|_| edit).map(PathBuf::from);
 
     gpui_kit::application()
         // The whole Lucide set, so any icon can be used, e.g. the overheat flame.
@@ -39,7 +48,7 @@ fn main() {
                 ..Default::default()
             };
             // Loading and the fits live in the hub, which every window shares.
-            let hub = cx.new(|cx| Hub::new(import, cx));
+            let hub = cx.new(|cx| Hub::new(import, edited, cx));
             gpui_kit::open_window(efa::ui::chrome::options(options), cx, move |window, cx| {
                 cx.new(|cx| Efa::new(hub, Role::Main, window, cx))
             })

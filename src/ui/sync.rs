@@ -121,7 +121,14 @@ impl Efa {
             open_requests,
         } = inbox;
         if let Some(text) = import {
-            self.import(&text);
+            let imported = self.import_fits(&text, None);
+            // After `efa --edit` the fit stays tied to its file: the hub writes it back.
+            if imported > 0 && self.hub.read(cx).edits_file() {
+                let index = self.saved.fits.len() - 1;
+                if let Some(uid) = self.saved.ensure_uid(index) {
+                    self.hub.update(cx, |hub, _| hub.edit_file_as(uid));
+                }
+            }
         }
         for imported in fit_imports {
             self.add_imported(imported);

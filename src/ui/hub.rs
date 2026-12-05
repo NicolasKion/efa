@@ -4,7 +4,7 @@
 //! publishes its copy here when it changes, and every other window pulls the new one in. Each
 //! window keeps its own tabs; only the main window's are remembered between runs.
 
-use std::{rc::Rc, time::Duration};
+use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use gpui_kit::{App, AppContext, Context, Entity, Global, SharedString, Task, WeakEntity, Window};
 
@@ -83,6 +83,17 @@ impl HubInbox {
     }
 }
 
+/// A fit tied to the file it was opened from with `efa --edit`: its changes are written back
+/// to the file as EFT text.
+struct EditedFile {
+    path: PathBuf,
+    /// The fit the file became, once it was imported.
+    uid: Option<u64>,
+    /// The fit as the file last had it, in efa's own writing: only what differs is written,
+    /// so that opening a file does not rewrite it.
+    written: Option<String>,
+}
+
 pub enum HubLoading {
     Pending,
     Ready(Rc<Loaded>),
@@ -109,6 +120,8 @@ pub struct Hub {
     pub prices: Rc<Prices>,
     /// Work other windows leave for the main window.
     pub inbox: HubInbox,
+    /// The file `efa --edit` was started with.
+    edited: Option<EditedFile>,
     /// The main window's stats pane shows raw HP rather than EHP; the graphs follow it.
     pub raw_hp: bool,
     /// The characters. Replaced, never changed in place, so a window can tell it has the
@@ -138,7 +151,7 @@ const TICK: Duration = Duration::from_millis(250);
 const THEME_TICKS: u32 = 4;
 
 impl Hub {
-    pub fn new(import: Option<String>, cx: &mut Context<Self>) -> Self {
+    pub fn new(import: Option<String>, edited: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let (store, contents) = crate::db::Store::open_default();
         let mut saved = contents.saved;
         let overrides = saved.settings.overrides.active();
@@ -193,6 +206,11 @@ impl Hub {
                 import,
                 ..HubInbox::default()
             },
+            edited: edited.map(|path| EditedFile {
+                path,
+                uid: None,
+                written: None,
+            }),
             raw_hp: false,
             characters: Rc::new(contents.characters),
             esi: super::esi::EsiState::new(contents.accounts),
@@ -203,6 +221,61 @@ impl Hub {
             theme_generation: theme::generation(),
             icon_generation: 0,
             _ticker: ticker,
+        }
+    }
+
+    /// Whether a file is waiting for the fit imported from it, to be tied to it.
+    pub fn edits_file(&self) -> bool {
+        self.edited
+            .as_ref()
+            .is_some_and(|edited| edited.uid.is_none())
+    }
+
+    /// Tie the file from `efa --edit` to the fit it became.
+    pub fn edit_file_as(&mut self, uid: u64) {
+        if let Some(edited) = &mut self.edited {
+            edited.uid = Some(uid);
+        }
+    }
+
+    /// Write the fit from `efa --edit` back to its file when it changed. The file is replaced
+    /// in one step, so a program watching it never reads half of it.
+    fn write_edited(&mut self) {
+        let (Some(edited), HubLoading::Ready(loaded)) = (&mut self.edited, &self.loading) else {
+            return;
+        };
+        // A deleted fit leaves the file as it last was.
+        let Some(fit) = edited
+            .uid
+            .and_then(|uid| self.saved.fits.iter().find(|fit| fit.uid == uid))
+        else {
+            return;
+        };
+        // Rolled attributes are left out: they only mean something to pyfa and efa.
+        let options = crate::port::eft::Options {
+            mutations: false,
+            ..Default::default()
+        };
+        let text = crate::port::eft::export(fit, &loaded.catalog, &options, None);
+        match &edited.written {
+            Some(written) if *written == text => return,
+            // The first look is the fit as imported, which the file has already.
+            None => {
+                edited.written = Some(text);
+                return;
+            }
+            Some(_) => {}
+        }
+        let mut partial = edited.path.clone().into_os_string();
+        partial.push(".part");
+        let written =
+            std::fs::write(&partial, &text).and_then(|()| std::fs::rename(&partial, &edited.path));
+        match written {
+            Ok(()) => edited.written = Some(text),
+            Err(e) => crate::errors::report(
+                "Writing the fit back failed",
+                format!("{}: {e}", edited.path.display()),
+            ),
         }
     }
 
@@ -278,6 +351,7 @@ impl Hub {
         if let Err(e) = self.write_saved() {
             crate::errors::report("Saving fits failed", e);
         }
+        self.write_edited();
         self.sync_preferences(cx);
         cx.notify();
     }
