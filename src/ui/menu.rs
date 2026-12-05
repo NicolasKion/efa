@@ -186,6 +186,18 @@ impl Efa {
         let root = root
             .key_context(CONTEXT)
             .track_focus(&self.root_focus)
+            // With nothing else focused the keys are the fitting view's, so a fit can be
+            // worked on right after it is opened.
+            .on_key_down(
+                cx.listener(|g, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    if let Some(pane) = super::panes::Pane::of_key(event) {
+                        g.focus_pane(pane, window, cx);
+                        cx.stop_propagation();
+                    } else if g.root_focus.is_focused(window) {
+                        g.fitting_key(event, window, cx);
+                    }
+                }),
+            )
             .on_action(cx.listener(|g, _: &NewTab, _, cx| g.new_tab(cx)))
             .on_action(cx.listener(|g, _: &CloseTab, _, cx| g.close_current_tab(cx)))
             .on_action(cx.listener(|g, _: &CloseAllTabs, _, cx| g.close_all_tabs(cx)))

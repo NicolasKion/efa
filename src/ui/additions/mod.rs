@@ -28,7 +28,8 @@ use super::{
     Action, AddKind, AdditionsTab, Efa, Loaded,
     dialogs::{Prompt, prompt_value},
     item_stats::{StatsOf, stats_entry},
-    selection::{ListKey, list_key},
+    panes::Pane,
+    selection::{ListKey, NavKey, list_key, nav_key},
     stats::format,
     widgets::{entry, icon_label, item_entry, on_efa},
 };
@@ -288,10 +289,18 @@ impl Efa {
             AdditionsTab::Projected => self.projected_tab(loaded, cx),
             AdditionsTab::Command => self.command_tab(loaded, cx),
         };
+        let keyed =
+            self.keys_in == Some(Pane::Additions) && self.additions_tab != AdditionsTab::Notes;
         v_flex()
             .size_full()
             .child(tab_bar)
             .child(content)
+            .when(keyed, |pane| {
+                pane.child(crate::ui::widgets::key_strip(
+                    "J/K move   Space on or off   X remove   H/L tab   Alt+K fitting",
+                    cx,
+                ))
+            })
             .into_any_element()
     }
 
@@ -348,7 +357,42 @@ impl Efa {
             let rows = g.addition_indices(kind, &places);
             g.apply(Action::RemoveAdditions(kind, rows), cx);
         };
+        // Space switches the state of the row the keys are on, and the selection with it.
+        if nav_key(event) == Some(NavKey::Toggle)
+            && let Some(place) = self.additions_selection.cursor()
+            && let Some(&i) = self.addition_indices(kind, &[place]).first()
+        {
+            let others = self.kind_targets(kind, place);
+            let action = match kind {
+                AddKind::Drones => Some(Action::ToggleDrones(i, others)),
+                AddKind::Implants => Some(Action::ToggleImplants(i, others)),
+                AddKind::Boosters => Some(Action::ToggleBoosters(i, others)),
+                AddKind::Cargo => None,
+            };
+            if let Some(action) = action {
+                self.apply(action, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
         self.list_keys(event, len, removable, remove, cx);
+    }
+
+    /// The additions tab after the open one, or before it, and the keys with it.
+    fn step_additions_tab(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let order = AdditionsTab::ORDER;
+        let at = order
+            .iter()
+            .position(|&t| t == self.additions_tab)
+            .unwrap_or(0);
+        let to = if forward {
+            (at + 1).min(order.len() - 1)
+        } else {
+            at.saturating_sub(1)
+        };
+        self.show_additions_tab(order[to]);
+        self.pending_focus = Some(Pane::Additions);
+        cx.notify();
     }
 
     /// pyfa's list keys for the open additions tab: Delete hands the selected places to
@@ -361,6 +405,33 @@ impl Efa {
         remove: impl FnOnce(&mut Self, Vec<usize>, &mut Context<Self>),
         cx: &mut Context<Self>,
     ) {
+        let order: Vec<usize> = (0..len).collect();
+        match nav_key(event) {
+            Some(NavKey::Go(to, extend)) => {
+                self.additions_selection.travel(&order, to, extend);
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            Some(NavKey::Left | NavKey::Right) => {
+                self.step_additions_tab(nav_key(event) == Some(NavKey::Right), cx);
+                cx.stop_propagation();
+                return;
+            }
+            Some(NavKey::Remove) if removable && !self.additions_selection.is_empty() => {
+                let places = self.additions_selection.take();
+                let at = places.iter().copied().min().unwrap_or(0);
+                remove(self, places, cx);
+                // The keys stay where the removed rows were.
+                if len > 1 {
+                    self.additions_selection
+                        .move_to(at.min(len - 2), false, &order);
+                }
+                cx.stop_propagation();
+                return;
+            }
+            _ => {}
+        }
         match list_key(event) {
             Some(ListKey::Delete) if removable && !self.additions_selection.is_empty() => {
                 let places = self.additions_selection.take();

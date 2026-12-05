@@ -14,6 +14,7 @@ use crate::{
     ui::{
         Action, AdditionsTab, Efa, Loaded, RowRef,
         additions::{Link, goes_to_cargo},
+        fitting::RowKey,
         item_stats::StatsOf,
         preferences::Page,
         widgets::count,
@@ -43,6 +44,10 @@ pub enum Run {
     /// Load a charge into every module that takes it.
     Load(TypeId),
     FillRack(Slot, TypeId),
+    /// Put a module into the empty slot the search was opened for.
+    Place(Slot, usize, TypeId),
+    /// Fit this many of a module.
+    Fit(Slot, TypeId, u32),
     Drones(TypeId, u32),
     Cargo(TypeId, u32),
     FillCargo(TypeId),
@@ -59,6 +64,8 @@ pub enum Run {
     RenameFit(usize),
     DeleteFit(usize),
     Character(CharacterId),
+    /// What a key of the fitting view does to the row the keys are on.
+    Row(RowKey),
 }
 
 impl Efa {
@@ -164,6 +171,7 @@ impl Efa {
                 .recent_items
                 .iter()
                 .filter_map(|&id| loaded.catalog.get(id))
+                .filter(|t| self.goes_in_the_slot(loaded, t))
                 .take(limit)
                 .map(|t| self.item_entry(loaded, t, None))
                 .collect()
@@ -274,6 +282,17 @@ impl Efa {
             .collect()
     }
 
+    /// Whether an item is one for the empty slot the search was opened to fill: a module of
+    /// its rack the ship can take. Everything is, when the search is not about a slot.
+    fn goes_in_the_slot(&self, loaded: &Loaded, t: &ItemType) -> bool {
+        self.finder.slot.is_none_or(|(slot, _)| {
+            t.kind == Kind::Module(slot)
+                && self
+                    .ship_room(&loaded.catalog)
+                    .is_some_and(|room| room.can_use(t))
+        })
+    }
+
     /// Market items the way the market search finds them, jargon included, with what the
     /// current fit can use ahead of what it cannot.
     fn find_items(&self, loaded: &Loaded, query: &Query) -> Vec<(u32, Entry)> {
@@ -284,6 +303,7 @@ impl Efa {
                 .into_iter()
                 .filter_map(|id| catalog.get(id))
                 .filter(|t| t.kind != Kind::Ship)
+                .filter(|t| self.goes_in_the_slot(loaded, t))
                 .map(|t| {
                     let usable = room.as_ref().is_some_and(|room| room.can_use(t));
                     let score = query.score(&t.name).unwrap_or(JARGON);
@@ -370,7 +390,8 @@ impl Efa {
     }
 
     /// A market item with what can be done with it on the current fit. The first action is
-    /// what Enter does: an amount typed with the query comes before everything else.
+    /// what Enter does. An amount typed with the query comes before everything else: that many
+    /// fitted for a module, into the drone bay for a drone, into the cargo hold for the rest.
     fn item_entry(&self, loaded: &Loaded, t: &ItemType, amount: Option<u32>) -> Entry {
         let catalog = &loaded.catalog;
         let id = t.id;
@@ -398,11 +419,37 @@ impl Efa {
             )
         };
         let mut acts = Vec::new();
+        // In a search for a slot an amount past one still comes first: "Fit 2" below starts
+        // at the slot.
+        if let Some((slot, pos)) = self.finder.slot
+            && t.kind == Kind::Module(slot)
+            && has_ship
+            && amount.is_none_or(|n| n == 1 || slot == Slot::Subsystem)
+        {
+            acts.push(Act::new(
+                "Fit in this slot",
+                AssetIcon::Plus,
+                Run::Place(slot, pos, id),
+            ));
+        }
         if let Some(n) = amount {
             if t.kind == Kind::Drone && has_ship {
                 acts.push(to_bay(n));
-            } else if cargo {
-                acts.push(to_cargo(n));
+            } else {
+                if let Kind::Module(slot) = t.kind
+                    && has_ship
+                    && slot != Slot::Subsystem
+                    && n > 1
+                {
+                    acts.push(Act::new(
+                        format!("Fit {n}"),
+                        AssetIcon::Plus,
+                        Run::Fit(slot, id, n),
+                    ));
+                }
+                if cargo {
+                    acts.push(to_cargo(n));
+                }
             }
         }
         if has_ship {
@@ -591,7 +638,25 @@ impl Efa {
             }
             Run::FillRack(slot, id) => {
                 self.used_from_market(id);
-                self.apply(Action::FillRack(slot, id), cx);
+                self.apply(Action::FitCopies(slot, id, None), cx);
+            }
+            Run::Place(slot, pos, id) => {
+                self.used_from_market(id);
+                self.apply(Action::Place(slot, pos, id), cx);
+                self.keys_onto(slot, pos, cx);
+            }
+            Run::Fit(slot, id, amount) => {
+                self.used_from_market(id);
+                // From a search for a slot the first copy goes into that slot.
+                let mut left = amount;
+                if let Some((rack, pos)) = self.finder.slot.filter(|&(rack, _)| rack == slot) {
+                    self.apply(Action::Place(rack, pos, id), cx);
+                    self.keys_onto(rack, pos, cx);
+                    left -= 1;
+                }
+                if left > 0 {
+                    self.apply(Action::FitCopies(slot, id, Some(left)), cx);
+                }
             }
             Run::Drones(id, amount) => {
                 self.used_from_market(id);
@@ -623,6 +688,7 @@ impl Efa {
                 self.show_additions_tab(AdditionsTab::Projected);
                 cx.notify();
             }
+            Run::Row(key) => self.row_key(key, window, cx),
             Run::Stats(id) => {
                 self.show_stats(StatsOf::Type(id), &ClickEvent::default(), window, cx);
             }

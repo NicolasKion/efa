@@ -180,7 +180,9 @@ pub(super) fn item_menu(
                 move |g, _, _, cx| {
                     let action = match item {
                         RowRef::Module(slot, i) => Action::FillClone(slot, i),
-                        RowRef::Rig(_) | RowRef::Subsystem(_) => Action::FillRack(slot, type_id),
+                        RowRef::Rig(_) | RowRef::Subsystem(_) => {
+                            Action::FitCopies(slot, type_id, None)
+                        }
                     };
                     g.apply(action, cx);
                 },

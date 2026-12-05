@@ -155,6 +155,22 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<
         .hover(|s| s.bg(theme.list_hover))
 }
 
+/// What the keys do in the pane that has them, as a strip at its foot under a line in the
+/// accent, which also marks the pane.
+pub fn key_strip(text: impl Into<SharedString>, cx: &App) -> Div {
+    let theme = cx.theme();
+    div()
+        .flex_none()
+        .px_2()
+        .py_0p5()
+        .border_t_1()
+        .border_color(theme.primary)
+        .text_xs()
+        .text_color(theme.muted_foreground)
+        .truncate()
+        .child(text.into())
+}
+
 /// The look of the fitting view's rack labels, a strip set off by borders over a run of rows.
 pub fn band<E: Styled>(row: E, cx: &App) -> E {
     let theme = cx.theme();

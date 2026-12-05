@@ -90,8 +90,9 @@ pub enum Action {
     Mutate(MutaTarget, TypeId),
     /// Turn mutated modules or a drone stack back into their base item.
     Revert(MutaTarget),
-    /// Put copies of a module into every free slot of its rack.
-    FillRack(Slot, TypeId),
+    /// Put copies of a module into the free slots of its rack: this many, fewer when the rack
+    /// runs out, or one in every free slot for None.
+    FitCopies(Slot, TypeId, Option<u32>),
     /// Copy a fitted module, charge, state and mutation included, into every free slot of its
     /// rack, pyfa's "Fill With Module" on a fitted one.
     FillClone(Slot, usize),
@@ -366,7 +367,7 @@ fn apply_action(fit: &mut Fit, action: Action, env: &EditEnv) -> Outcome {
         | Action::AddMutated(..)
         | Action::Mutate(..)
         | Action::Revert(..)
-        | Action::FillRack(..)
+        | Action::FitCopies(..)
         | Action::OptimizePrice
         | Action::FillClone(..)
         | Action::ModuleToCargo(..)

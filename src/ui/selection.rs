@@ -13,6 +13,8 @@ use gpui_kit::{KeyDownEvent, Modifiers};
 pub struct ListSelection<T> {
     items: Vec<T>,
     anchor: Option<T>,
+    /// The row last clicked or moved to with the keys, where the keys go on from.
+    head: Option<T>,
 }
 
 impl<T> Default for ListSelection<T> {
@@ -20,6 +22,7 @@ impl<T> Default for ListSelection<T> {
         Self {
             items: Vec::new(),
             anchor: None,
+            head: None,
         }
     }
 }
@@ -41,6 +44,7 @@ impl<T: Copy + Eq> ListSelection<T> {
     /// A click on `item` with `modifiers`, where `order` is every row as the list shows them,
     /// for Shift's range. Shift without an anchor, or with rows `order` lacks, clicks plainly.
     pub fn click(&mut self, item: T, modifiers: Modifiers, order: &[T]) {
+        self.head = Some(item);
         if modifiers.shift
             && let Some(anchor) = self.anchor
             && let (Some(a), Some(b)) = (
@@ -72,7 +76,35 @@ impl<T: Copy + Eq> ListSelection<T> {
         }
         self.items = vec![item];
         self.anchor = Some(item);
+        self.head = Some(item);
         true
+    }
+
+    /// The row the keys are on: the picked row last clicked or moved to, else the last picked.
+    pub fn cursor(&self) -> Option<T> {
+        self.head
+            .filter(|head| self.contains(head))
+            .or_else(|| self.items.last().copied())
+    }
+
+    /// Move the keys to `item`: it becomes the selection, or with `extend` the selection runs
+    /// from the anchor to it, in the order of `order`.
+    pub fn move_to(&mut self, item: T, extend: bool, order: &[T]) {
+        let anchor = self.anchor.or_else(|| self.cursor());
+        if extend
+            && let Some(anchor) = anchor
+            && let (Some(a), Some(b)) = (
+                order.iter().position(|&o| o == anchor),
+                order.iter().position(|&o| o == item),
+            )
+        {
+            self.items = order[a.min(b)..=a.max(b)].to_vec();
+            self.anchor = Some(anchor);
+        } else {
+            self.items = vec![item];
+            self.anchor = Some(item);
+        }
+        self.head = Some(item);
     }
 
     /// What an action on `clicked` applies to: the selection when it holds the clicked row,
@@ -85,6 +117,23 @@ impl<T: Copy + Eq> ListSelection<T> {
         }
     }
 
+    /// Move the keys along `order` and return the row they end on: it becomes the selection,
+    /// or with `extend` the selection runs to it. None for an empty list.
+    pub fn travel(&mut self, order: &[T], to: Travel, extend: bool) -> Option<T> {
+        let last = order.len().checked_sub(1)?;
+        let at = self
+            .cursor()
+            .and_then(|c| order.iter().position(|&o| o == c));
+        let to = match (to, at) {
+            (Travel::First, _) | (Travel::Next, None) => 0,
+            (Travel::Last, _) | (Travel::Previous, None) => last,
+            (Travel::Next, Some(at)) => (at + 1).min(last),
+            (Travel::Previous, Some(at)) => at.saturating_sub(1),
+        };
+        self.move_to(order[to], extend, order);
+        Some(order[to])
+    }
+
     /// Ctrl+A: every row in `order`.
     pub fn select_all(&mut self, order: impl IntoIterator<Item = T>) {
         self.items = order.into_iter().collect();
@@ -93,11 +142,13 @@ impl<T: Copy + Eq> ListSelection<T> {
     pub fn clear(&mut self) {
         self.items.clear();
         self.anchor = None;
+        self.head = None;
     }
 
     /// The picked rows, leaving nothing picked, for an action that removes them.
     pub fn take(&mut self) -> Vec<T> {
         self.anchor = None;
+        self.head = None;
         std::mem::take(&mut self.items)
     }
 
@@ -117,6 +168,61 @@ impl ListSelection<usize> {
         let order: Vec<usize> = (0..=n.max(self.anchor.unwrap_or(0))).collect();
         self.click(n, modifiers, &order);
     }
+}
+
+/// Where the keys go in a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Travel {
+    Next,
+    Previous,
+    First,
+    Last,
+}
+
+/// A key that moves through a list or acts on the row the keys are on, the same in every
+/// pane: J/K or the arrows, G and Shift+G or Home/End, H/L or left/right, Enter, Space, X, I.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavKey {
+    /// Move, with Shift growing the selection.
+    Go(Travel, bool),
+    /// H or the left arrow: out, back or closed.
+    Left,
+    /// L or the right arrow: in or open.
+    Right,
+    /// Enter.
+    Activate,
+    /// Space.
+    Toggle,
+    /// X or Backspace.
+    Remove,
+    /// I.
+    Info,
+}
+
+/// Which navigation key `event` is, if any. Keys with Ctrl or Alt are none.
+pub fn nav_key(event: &KeyDownEvent) -> Option<NavKey> {
+    let keystroke = &event.keystroke;
+    let m = keystroke.modifiers;
+    if m.control || m.alt || m.platform || m.function {
+        return None;
+    }
+    let shift = m.shift
+        || (keystroke.key.chars().count() == 1 && keystroke.key.chars().all(char::is_uppercase));
+    Some(match keystroke.key.to_lowercase().as_str() {
+        "j" | "down" => NavKey::Go(Travel::Next, shift),
+        "k" | "up" => NavKey::Go(Travel::Previous, shift),
+        "g" if shift => NavKey::Go(Travel::Last, false),
+        "g" => NavKey::Go(Travel::First, false),
+        "home" => NavKey::Go(Travel::First, shift),
+        "end" => NavKey::Go(Travel::Last, shift),
+        "h" | "left" => NavKey::Left,
+        "l" | "right" => NavKey::Right,
+        "enter" => NavKey::Activate,
+        "space" | " " => NavKey::Toggle,
+        "x" | "backspace" => NavKey::Remove,
+        "i" => NavKey::Info,
+        _ => return None,
+    })
 }
 
 /// A key every list reacts to, pyfa's list keys.
@@ -153,6 +259,21 @@ mod tests {
             shift,
             ..Modifiers::default()
         }
+    }
+
+    #[test]
+    fn the_keys_travel_a_list_and_stop_at_its_ends() {
+        let order = [10, 20, 30];
+        let mut s = ListSelection::default();
+        assert_eq!(s.travel(&order, Travel::Next, false), Some(10));
+        assert_eq!(s.travel(&order, Travel::Next, false), Some(20));
+        assert_eq!(s.travel(&order, Travel::Next, true), Some(30));
+        assert_eq!(s.items(), [20, 30]);
+        assert_eq!(s.travel(&order, Travel::Next, false), Some(30));
+        assert_eq!(s.travel(&order, Travel::First, false), Some(10));
+        assert_eq!(s.travel(&order, Travel::Previous, false), Some(10));
+        assert_eq!(s.items(), [10]);
+        assert_eq!(s.travel(&[], Travel::Next, false), None);
     }
 
     #[test]

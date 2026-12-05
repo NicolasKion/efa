@@ -1,5 +1,6 @@
 //! The middle: the fit's slots as a table, and the additions pane under it.
 
+mod keys;
 mod menu;
 mod subsystems;
 
@@ -19,12 +20,12 @@ use super::{
     Action, Efa, Loaded, RowRef, Scope,
     columns::{Col, ICON_W, STATE_W},
     item_stats::{StatsOf, stats_entry},
-    selection::{ListKey, list_key},
     validation::flag,
     widgets::{ROW_H, band, color, icon_box, rack_band_label, short},
 };
 use menu::{MenuSnapshot, item_menu, ship_menu_builder};
 
+pub(super) use keys::{Pick, RowKey, charge_kinds};
 pub(super) use menu::ship_entries;
 pub(super) use subsystems::{Cache as SubsystemCache, Preview as SubsystemPreview};
 
@@ -34,6 +35,14 @@ use crate::{
     fit::{Fit, Module, ModuleState},
     icons::Icon,
 };
+
+/// The keys of the fitting view in short, shown under the rows while the keys are on one.
+const KEY_HINTS: &str = "J/K move   Space state   O offline   T heat   N/P charge   \
+                         Shift+N/P grade   D most damage   H/L variation   X remove   \
+                         Enter everything   Alt+H browser   Alt+J additions";
+
+/// The same while the keys are on an empty slot.
+const EMPTY_HINTS: &str = "J/K move   Tab next rack   Enter pick a module for this slot";
 
 #[derive(Debug, Clone, Copy)]
 enum Row {
@@ -105,6 +114,15 @@ impl Efa {
 
         let table_head = Self::column_header(loaded, layout, cx);
         let picker = self.subsystem_picker(loaded, &subsystem_rows, own_fit, own_stats, cx);
+        // What the keys do, while they are on a row.
+        let keyed = (self.fitting_focus.is_focused(window) || self.root_focus.is_focused(window))
+            && self.key_spot().is_some();
+        let hints = if self.key_row().is_some() {
+            KEY_HINTS
+        } else {
+            EMPTY_HINTS
+        };
+        let key_hints = keyed.then(|| super::widgets::key_strip(hints, cx));
 
         let body: Vec<AnyElement> = rows
             .iter()
@@ -130,46 +148,28 @@ impl Efa {
                             .min_h_0()
                             .overflow_y_scroll()
                             .track_focus(&self.fitting_focus)
+                            .track_scroll(&self.fitting_scroll)
                             // A click beside the modules clears the selection; rows stop theirs.
                             .on_click(cx.listener(|g, _: &ClickEvent, window, cx| {
                                 window.focus(&g.fitting_focus, cx);
-                                if !g.selection.is_empty() {
+                                if !g.selection.is_empty() || g.empty_spot.is_some() {
                                     g.selection.clear();
+                                    g.empty_spot = None;
                                     cx.notify();
                                 }
                             }))
-                            .on_key_down(cx.listener(|g, event: &KeyDownEvent, _, cx| {
-                                g.fitting_key(event, cx);
+                            .on_key_down(cx.listener(|g, event: &KeyDownEvent, window, cx| {
+                                g.fitting_key(event, window, cx);
                             }))
                             .children(picker)
                             .children(body)
                             .children(stats.problems.iter().map(|p| {
                                 div().px_2().text_color(cx.theme().danger).child(p.clone())
                             })),
-                    ),
+                    )
+                    .children(key_hints),
             )
             .into_any_element()
-    }
-
-    /// pyfa's keys in the fitting view: Delete removes the selection, Ctrl+A selects every
-    /// module, Escape clears the selection.
-    fn fitting_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        match list_key(event) {
-            Some(ListKey::Delete) if !self.selection.is_empty() => {
-                let rows = self.selection.take();
-                self.apply(Action::Remove(rows), cx);
-            }
-            Some(ListKey::SelectAll) => {
-                self.selection.select_all(self.row_order());
-                cx.notify();
-            }
-            Some(ListKey::Clear) => {
-                self.selection.clear();
-                cx.notify();
-            }
-            _ => return,
-        }
-        cx.stop_propagation();
     }
 
     #[expect(clippy::too_many_arguments, reason = "one row needs all of these")]
@@ -302,6 +302,17 @@ impl Efa {
                 })
                 .into_any_element(),
             Row::Empty(slot, pos) => {
+                let keyed = self.empty_spot == Some((slot, pos)) && self.selection.is_empty();
+                let base = base
+                    .when(keyed, |r| r.bg(theme.table_active))
+                    // A click puts the keys on the slot, for Enter to fill it.
+                    .on_click(cx.listener(move |g, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        window.focus(&g.fitting_focus, cx);
+                        g.selection.clear();
+                        g.empty_spot = Some((slot, pos));
+                        cx.notify();
+                    }));
                 let row = base.child(div().w(px(STATE_W + ICON_W)).flex_none()).child(
                     div()
                         .text_color(theme.muted_foreground)

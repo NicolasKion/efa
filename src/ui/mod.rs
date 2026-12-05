@@ -26,6 +26,7 @@ mod item_stats;
 mod menu;
 mod mutations;
 mod overrides;
+mod panes;
 mod port;
 mod preferences;
 mod prices;
@@ -255,6 +256,22 @@ pub struct Efa {
     drones_focus: FocusHandle,
     /// Takes the fitting view's keys: Delete, Escape, Ctrl+A.
     fitting_focus: FocusHandle,
+    market_tree_focus: FocusHandle,
+    market_results_focus: FocusHandle,
+    fittings_focus: FocusHandle,
+    fittings_scroll: UniformListScrollHandle,
+    /// The line of the fittings browser the keys are on.
+    browser_cursor: Option<usize>,
+    /// The pane the keys are in, noted as the window is drawn.
+    keys_in: Option<panes::Pane>,
+    /// A pane to give the keys to when the window is next drawn, for code without the window.
+    pending_focus: Option<panes::Pane>,
+    /// Whether the market's keys were last in its results rather than its groups.
+    market_in_results: bool,
+    /// The empty slot the keys are on, while nothing is selected.
+    empty_spot: Option<(crate::data::Slot, usize)>,
+    /// Scrolls the fitting rows to the row the keys move to.
+    fitting_scroll: ScrollHandle,
     /// The whole window's, where the menu bar's commands are dispatched to.
     root_focus: FocusHandle,
     collapsed_sections: HashSet<&'static str>,
@@ -428,6 +445,16 @@ impl Efa {
             additions_focus: cx.focus_handle(),
             drones_focus: cx.focus_handle(),
             fitting_focus: cx.focus_handle(),
+            market_tree_focus: cx.focus_handle(),
+            market_results_focus: cx.focus_handle(),
+            fittings_focus: cx.focus_handle(),
+            fittings_scroll: UniformListScrollHandle::new(),
+            browser_cursor: None,
+            keys_in: None,
+            pending_focus: None,
+            market_in_results: false,
+            empty_spot: None,
+            fitting_scroll: ScrollHandle::new(),
             root_focus: cx.focus_handle(),
             // Which sections show at all is a preference; bombing is off by default, as in pyfa.
             collapsed_sections: HashSet::new(),
@@ -606,6 +633,7 @@ impl Render for Efa {
             .text_color(cx.theme().foreground)
             .text_sm();
         let root = self.bind_actions(root, cx);
+        self.note_focus(window, cx);
         let loaded = match &self.loading {
             Loading::Ready(loaded) => Rc::clone(loaded),
             // The menu bar stays, so the window can still be moved and closed when efa draws

@@ -3,13 +3,15 @@
 //!
 //! Enter does the first thing a result offers; Shift+Enter lists everything it offers, which
 //! typing narrows like the results. Tab steps through the scopes. An amount typed as "x1000"
-//! or "5x" goes with the item: that many into the cargo hold, or the drone bay for a drone.
+//! or "5x" goes with the item: that many fitted for a module, into the drone bay for a drone,
+//! into the cargo hold for the rest. Shift+Enter still offers the cargo hold for a module.
 //!
 //! The list is gpui-kit's command palette with its own filtering switched off; [`Efa::find`]
 //! answers the query instead.
 
-mod commands;
+pub(super) mod commands;
 mod hits;
+mod row;
 
 use std::{cell::Cell, rc::Rc};
 
@@ -28,7 +30,11 @@ use gpui_kit::{
 };
 
 use super::{Efa, Loaded, widgets::icon_box};
-use crate::{data::TypeId, finder::Scope, icons::Icon};
+use crate::{
+    data::{Slot, TypeId},
+    finder::Scope,
+    icons::Icon,
+};
 use hits::Run;
 
 gpui_kit::actions!(efa_finder, [NextScope, PreviousScope, MoreActions]);
@@ -88,6 +94,8 @@ struct Act {
     run: Run,
     /// The search stays open afterwards, as for a preference switched.
     stay: bool,
+    /// The key that does the same without the search, shown beside it.
+    key: Option<&'static str>,
 }
 
 impl Act {
@@ -97,7 +105,13 @@ impl Act {
             icon,
             run,
             stay: false,
+            key: None,
         }
+    }
+
+    fn key(mut self, key: Option<&'static str>) -> Self {
+        self.key = key;
+        self
     }
 
     fn stay(mut self) -> Self {
@@ -127,7 +141,7 @@ impl Entry {
             glyph: Glyph::Icon(act.icon),
             label: act.label.clone(),
             detail: None,
-            tag: Tag::None,
+            tag: act.key.map_or(Tag::None, |key| Tag::Text(key.into())),
             acts: vec![act.clone()],
             disabled: false,
         }
@@ -148,6 +162,9 @@ pub struct Finder {
     query: String,
     /// The result whose actions are listed in place of results, and the query to go back to.
     focused: Option<(Entry, String)>,
+    /// The empty slot the search was opened to fill: only its modules are listed, and Enter
+    /// puts one there.
+    slot: Option<(Slot, usize)>,
     groups: Rc<Vec<Group>>,
     /// Flips with every new list of results. The palette keeps its highlight on a row that
     /// is still there by section and row, which for new results would leave it wherever it
@@ -163,6 +180,7 @@ impl Finder {
             scope: Scope::All,
             query: String::new(),
             focused: None,
+            slot: None,
             groups: Rc::default(),
             shifted: false,
         }
@@ -187,8 +205,35 @@ fn entry_at(groups: &[Group], shift: usize, index: IndexPath) -> Option<&Entry> 
 impl Efa {
     /// Open the search over this window, empty and looking through everything.
     pub(super) fn open_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finder.scope = Scope::All;
-        self.finder.focused = None;
+        self.show_finder(None, None, window, cx);
+    }
+
+    /// Open the search on the modules that go into an empty slot of the fitting view.
+    pub(super) fn open_slot_search(
+        &mut self,
+        slot: Slot,
+        pos: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_finder(None, Some((slot, pos)), window, cx);
+    }
+
+    /// Open the search, on everything or on what one result offers.
+    fn show_finder(
+        &mut self,
+        on: Option<Entry>,
+        slot: Option<(Slot, usize)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.finder.scope = if slot.is_some() {
+            Scope::Items
+        } else {
+            Scope::All
+        };
+        self.finder.slot = slot;
+        self.finder.focused = on.map(|entry| (entry, String::new()));
         self.set_finder_query(String::new(), window, cx);
 
         let this = cx.weak_entity();
@@ -241,7 +286,9 @@ impl Efa {
     fn set_finder_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
         // A click on a scope keeps the typing going.
         self.finder.command.focus_handle(cx).focus(window, cx);
-        if self.finder.focused.is_none() && self.finder.scope != scope {
+        // A search for a slot stays on its modules.
+        if self.finder.focused.is_none() && self.finder.slot.is_none() && self.finder.scope != scope
+        {
             self.finder.scope = scope;
             self.refind(cx);
         }
@@ -330,8 +377,10 @@ fn view(this: &WeakEntity<Efa>, window: &mut Window, cx: &mut App) -> Option<Any
     let height = (window.viewport_size().height - px(AROUND))
         .min(px(LIST_H))
         .max(px(120.));
+    let for_slot = efa.read(cx).finder.slot.is_some();
     let placeholder: SharedString = match (&focused, scope) {
         (Some(_), _) => "Filter the actions".into(),
+        (None, Scope::Items) if for_slot => "Search a module for this slot".into(),
         (None, Scope::All) => "Search items, ships, fits, actions and settings".into(),
         (None, scope) => format!("Search {}", scope.label().to_lowercase()).into(),
     };

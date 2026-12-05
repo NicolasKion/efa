@@ -149,7 +149,8 @@ pub(super) fn market_menu(
         && !several
     {
         menu = menu.item(
-            entry(IconName::Plus, "Fill With Module").on_click(apply(Action::FillRack(slot, id))),
+            entry(IconName::Plus, "Fill With Module")
+                .on_click(apply(Action::FitCopies(slot, id, None))),
         );
     }
     if t.kind == Kind::Drone && !several {

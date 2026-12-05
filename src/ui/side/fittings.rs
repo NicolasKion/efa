@@ -1,5 +1,11 @@
 //! The fittings browser: ship groups, ships and their fits, with pyfa's navigation toolbar.
 
+use crate::ui::{
+    panes::Pane,
+    selection::{NavKey, Travel, nav_key},
+    widgets::key_strip,
+};
+use gpui_kit::{KeyDownEvent, ScrollStrategy, Window};
 use std::{collections::HashSet, ops::Range, rc::Rc};
 
 use gpui_kit::component::{
@@ -231,35 +237,140 @@ impl Efa {
                     let Some(loaded) = this.loaded() else {
                         return Vec::new();
                     };
-                    rows.rows[range]
+                    let keyed = this.keys_in == Some(Pane::Browser);
+                    let cursor = this.browser_cursor.filter(|_| keyed);
+                    let active = cx.theme().list_active;
+                    rows.rows[range.clone()]
                         .iter()
-                        .map(|row| match *row {
-                            BrowserRow::Header(title) => section_header(title, cx),
-                            BrowserRow::Group(group, count) => {
-                                Self::ship_group_row(&loaded, group, count, cx)
-                            }
-                            BrowserRow::Ship(ship, count) => {
-                                this.ship_row(&loaded, ship, count, cx)
-                            }
-                            BrowserRow::Fit(i) => this.fit_row(&loaded, i, cx),
+                        .zip(range)
+                        .map(|(row, at)| {
+                            (
+                                at,
+                                match *row {
+                                    BrowserRow::Header(title) => section_header(title, cx),
+                                    BrowserRow::Group(group, count) => {
+                                        Self::ship_group_row(&loaded, group, count, cx)
+                                    }
+                                    BrowserRow::Ship(ship, count) => {
+                                        this.ship_row(&loaded, ship, count, cx)
+                                    }
+                                    BrowserRow::Fit(i) => this.fit_row(&loaded, i, cx),
+                                },
+                            )
                         })
-                        .map(|row| div().h(px(row_h)).child(row).into_any_element())
+                        .map(|(at, row)| {
+                            div()
+                                .h(px(row_h))
+                                .when(cursor == Some(at), |d| d.bg(active))
+                                .child(row)
+                                .into_any_element()
+                        })
                         .collect()
                 }),
             )
+            .track_scroll(&self.fittings_scroll)
             .flex_1()
             .min_h_0()
             .into_any_element()
         };
+        let keyed = self.keys_in == Some(Pane::Browser);
         v_flex()
             .flex_1()
             .min_h_0()
+            .track_focus(&self.fittings_focus)
+            .on_key_down(cx.listener(|g, event: &KeyDownEvent, window, cx| {
+                g.fittings_key(event, window, cx);
+            }))
             .child(self.fittings_toolbar(&stage, cx))
             .child(Self::fittings_title(loaded, &stage, cx))
             .child(list)
+            .when(keyed, |pane| {
+                pane.child(key_strip(
+                    "J/K move   Enter or L open   H back   Alt+L fitting",
+                    cx,
+                ))
+            })
             .when(!listed.races.is_empty(), |pane| {
                 pane.child(self.race_filter(loaded, &listed.races, cx))
             })
+    }
+
+    /// The keys of the fittings browser: J/K move over the groups, ships and fits, Enter or L
+    /// opens the one the keys are on, H goes back.
+    fn fittings_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.fittings_focus.is_focused(window) {
+            return;
+        }
+        let Some(nav) = nav_key(event) else { return };
+        let Some(loaded) = self.loaded() else { return };
+        let listed = self.browser_rows(&loaded);
+        // Every line but the bands over the ships and the structures.
+        let lines = |rows: &BrowserRows| -> Vec<usize> {
+            rows.rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| !matches!(row, BrowserRow::Header(_)))
+                .map(|(at, _)| at)
+                .collect()
+        };
+        let order = lines(&listed);
+        let at = self
+            .browser_cursor
+            .and_then(|c| order.iter().position(|&o| o == c));
+        match nav {
+            NavKey::Go(to, _) => {
+                let Some(last) = order.len().checked_sub(1) else {
+                    return;
+                };
+                let to = match (to, at) {
+                    (Travel::First, _) | (Travel::Next, None) => 0,
+                    (Travel::Last, _) | (Travel::Previous, None) => last,
+                    (Travel::Next, Some(at)) => (at + 1).min(last),
+                    (Travel::Previous, Some(at)) => at.saturating_sub(1),
+                };
+                self.browser_cursor = Some(order[to]);
+                self.fittings_scroll
+                    .scroll_to_item(order[to], ScrollStrategy::Center);
+            }
+            NavKey::Activate | NavKey::Right => {
+                let Some(row) = self.browser_cursor.and_then(|c| listed.rows.get(c)) else {
+                    return;
+                };
+                match *row {
+                    BrowserRow::Group(group, _) => self.ship_browser.go(Stage::Ships(group)),
+                    BrowserRow::Ship(ship, count) if count > 0 => {
+                        self.ship_browser.go(Stage::Fits(ship));
+                    }
+                    BrowserRow::Ship(ship, _) => {
+                        self.new_fit_for_ship(ship, cx);
+                        self.pending_focus = Some(Pane::Fitting);
+                    }
+                    BrowserRow::Fit(i) => {
+                        self.open_from_browser(i, cx);
+                        self.pending_focus = Some(Pane::Fitting);
+                    }
+                    BrowserRow::Header(_) => return,
+                }
+                self.keys_to_first_line(&loaded);
+            }
+            NavKey::Left | NavKey::Remove => {
+                self.ship_browser.back();
+                self.keys_to_first_line(&loaded);
+            }
+            NavKey::Toggle | NavKey::Info => return,
+        }
+        cx.notify();
+        cx.stop_propagation();
+    }
+
+    /// Put the keys on the first line of what the browser lists now.
+    fn keys_to_first_line(&mut self, loaded: &Loaded) {
+        let listed = self.browser_rows(loaded);
+        self.browser_cursor = listed
+            .rows
+            .iter()
+            .position(|row| !matches!(row, BrowserRow::Header(_)));
+        self.fittings_scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 
     /// pyfa's navigation panel: ship groups, back, recent fits, empty groups, new fit, and the

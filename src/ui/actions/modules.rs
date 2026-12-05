@@ -280,7 +280,7 @@ pub(super) fn apply(fit: &mut Fit, action: Action, env: &EditEnv) -> Outcome {
                 }
             }
         },
-        Action::FillRack(slot, type_id) => {
+        Action::FitCopies(slot, type_id, wanted) => {
             let used = match slot {
                 Slot::Rig => fit.rigs.iter().flatten().count(),
                 Slot::Subsystem => fit.subsystems.len(),
@@ -288,9 +288,14 @@ pub(super) fn apply(fit: &mut Fit, action: Action, env: &EditEnv) -> Outcome {
                     fit.rack(slot).iter().flatten().count()
                 }
             };
+            let room = free(slot, used);
+            if room == 0 {
+                out.error = Some(format!("No free slot for {}", loaded.catalog.name(type_id)));
+            }
+            let copies = wanted.map_or(room, |n| room.min(n as usize));
             // Like pyfa, copies go on until the rack is full or the next one is refused.
             let mut base = loaded.engine.validate(fit, pilot);
-            for _ in 0..free(slot, used) {
+            for _ in 0..copies {
                 let mut next = fit.clone();
                 next.add(&loaded.catalog, type_id);
                 let after = loaded.engine.validate(&next, pilot);

@@ -1,5 +1,11 @@
 //! The market tab: the group tree, the results pane with its filters, and the item rows.
 
+use crate::ui::{
+    panes::Pane,
+    selection::{NavKey, Travel, nav_key},
+    widgets::key_strip,
+};
+use gpui_kit::KeyDownEvent;
 use std::{collections::HashSet, ops::Range, rc::Rc};
 
 use gpui_kit::assets::IconName as AssetIcon;
@@ -254,7 +260,8 @@ impl Efa {
             )
     }
 
-    fn market_tree(&self, loaded: &Loaded, jump: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// The lines of the group tree as it stands, top to bottom.
+    fn market_tree_entries(&self, loaded: &Loaded) -> Vec<TreeEntry> {
         let mut entries = Vec::new();
         // With a hull's rig size to keep to, a rig category lists its rigs itself rather than
         // opening into Small to Capital, which would all but one be empty.
@@ -291,20 +298,158 @@ impl Efa {
                 listing,
             });
         }
+        entries
+    }
+
+    fn market_tree(&self, loaded: &Loaded, jump: bool, cx: &mut Context<Self>) -> AnyElement {
+        let entries = self.market_tree_entries(loaded);
         if jump && let Some(index) = entries.iter().position(|e| Some(e.listing) == self.listing) {
             self.market_tree_scroll.scroll_to_item(index);
         }
-        v_flex()
+        let keyed = self.keys_in == Some(Pane::Browser) && !self.market_in_results;
+        let tree = v_flex()
             .id("market-tree")
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.market_tree_scroll)
+            .track_focus(&self.market_tree_focus)
+            .on_key_down(cx.listener(|g, event: &KeyDownEvent, window, cx| {
+                g.market_tree_key(event, window, cx);
+            }))
             .children(
                 entries
                     .into_iter()
                     .map(|entry| self.group_row(loaded, entry, cx)),
-            )
+            );
+        v_flex()
+            .size_full()
+            .child(tree)
+            .when(keyed, |pane| {
+                pane.child(key_strip(
+                    "J/K move   L open   H close   Enter items   Alt+L fitting",
+                    cx,
+                ))
+            })
             .into_any_element()
+    }
+
+    /// The keys of the group tree: J/K list the group below or above, L opens a group or goes
+    /// on into its items, H closes it or goes to the group it is in, Enter goes to the items.
+    fn market_tree_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.market_tree_focus.is_focused(window) {
+            return;
+        }
+        let Some(nav) = nav_key(event) else { return };
+        let Some(loaded) = self.loaded() else { return };
+        let entries = self.market_tree_entries(&loaded);
+        let Some(last) = entries.len().checked_sub(1) else {
+            return;
+        };
+        let at = entries.iter().position(|e| Some(e.listing) == self.listing);
+        let mut to = None;
+        match (nav, at) {
+            (NavKey::Go(Travel::First, _), _) | (NavKey::Go(Travel::Next, _), None) => to = Some(0),
+            (NavKey::Go(Travel::Last, _), _) | (NavKey::Go(Travel::Previous, _), None) => {
+                to = Some(last);
+            }
+            (NavKey::Go(Travel::Next, _), Some(at)) => to = Some((at + 1).min(last)),
+            (NavKey::Go(Travel::Previous, _), Some(at)) => to = Some(at.saturating_sub(1)),
+            (NavKey::Right, Some(at)) => {
+                let entry = &entries[at];
+                if entry.branch && self.expanded_groups.insert(entry.id) {
+                    cx.notify();
+                } else if entry.branch {
+                    to = Some((at + 1).min(last));
+                } else {
+                    self.market_keys_to_results(window, cx);
+                }
+            }
+            (NavKey::Left, Some(at)) => {
+                let entry = &entries[at];
+                if entry.branch && self.expanded_groups.remove(&entry.id) {
+                    cx.notify();
+                } else {
+                    to = (0..at).rev().find(|&p| entries[p].depth < entry.depth);
+                }
+            }
+            (NavKey::Activate, Some(_)) => self.market_keys_to_results(window, cx),
+            _ => return,
+        }
+        if let Some(to) = to {
+            self.select_listing(entries[to].listing, window, cx);
+            self.market_tree_scroll.scroll_to_item(to);
+        }
+        cx.stop_propagation();
+    }
+
+    /// Move the keys from the groups to the items listed.
+    fn market_keys_to_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.market_in_results = true;
+        if self.market_selection.is_empty() {
+            let order = Rc::clone(&self.market_order);
+            self.market_selection.travel(&order, Travel::First, false);
+        }
+        window.focus(&self.market_results_focus, cx);
+        cx.notify();
+    }
+
+    /// The keys of the items listed: J/K move, with Shift selecting on, Enter adds the selected
+    /// items to the fit as a double-click does, I shows info, H goes back to the groups.
+    fn market_results_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.market_results_focus.is_focused(window) {
+            return;
+        }
+        let Some(nav) = nav_key(event) else { return };
+        match nav {
+            NavKey::Go(to, extend) => {
+                let order = Rc::clone(&self.market_order);
+                if let Some(id) = self.market_selection.travel(&order, to, extend)
+                    && let Some((_, filtered)) = &self.filtered_cache
+                    && let Some(index) = filtered
+                        .rows
+                        .iter()
+                        .position(|row| *row == ResultRow::Item(id))
+                {
+                    self.market_scroll
+                        .scroll_to_item(index, ScrollStrategy::Center);
+                }
+                cx.notify();
+            }
+            NavKey::Activate => {
+                for id in self.market_selection.items().to_vec() {
+                    self.used_from_market(id);
+                    self.market_double_click(id, Modifiers::default(), cx);
+                }
+            }
+            NavKey::Info => {
+                if let Some(id) = self.market_selection.cursor() {
+                    self.show_stats(
+                        crate::ui::item_stats::StatsOf::Type(id),
+                        &ClickEvent::default(),
+                        window,
+                        cx,
+                    );
+                }
+            }
+            NavKey::Left => {
+                self.market_in_results = false;
+                window.focus(&self.market_tree_focus, cx);
+                cx.notify();
+            }
+            NavKey::Right | NavKey::Toggle | NavKey::Remove => return,
+        }
+        cx.stop_propagation();
     }
 
     fn tree_group(
@@ -373,6 +518,7 @@ impl Efa {
         )
         // A click lists the entry's items and opens it; a second click closes it again.
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            window.focus(&this.market_tree_focus, cx);
             if branch && (!selected || !this.expanded_groups.remove(&id)) {
                 this.expanded_groups.insert(id);
             }
@@ -496,8 +642,13 @@ impl Efa {
             .min_h_0()
             .into_any_element()
         };
+        let keyed = self.keys_in == Some(Pane::Browser) && self.market_in_results;
         v_flex()
             .size_full()
+            .track_focus(&self.market_results_focus)
+            .on_key_down(cx.listener(|g, event: &KeyDownEvent, window, cx| {
+                g.market_results_key(event, window, cx);
+            }))
             .child(
                 h_flex()
                     .gap_2()
@@ -536,6 +687,12 @@ impl Efa {
             )
             .child(self.meta_buttons(&filtered.present, cx))
             .child(body)
+            .when(keyed, |pane| {
+                pane.child(key_strip(
+                    "J/K move   Enter add to fit   I info   H groups   Alt+L fitting",
+                    cx,
+                ))
+            })
             .into_any_element()
     }
 
@@ -672,7 +829,8 @@ impl Efa {
             .when_some(self.loaded(), |row, loaded| {
                 row.tooltip(move |window, cx| item_tooltip(&loaded, id, price, window, cx))
             })
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                window.focus(&this.market_results_focus, cx);
                 if event.click_count() >= 2 {
                     this.used_from_market(id);
                     this.market_double_click(id, event.modifiers(), cx);
