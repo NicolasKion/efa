@@ -2,15 +2,15 @@
 //! window.
 
 use gpui_kit::component::{
-    ActiveTheme, IconName, Sizable,
+    ActiveTheme, Disableable, IconName, Sizable,
     button::{Button, ButtonVariants},
     h_flex,
     menu::ContextMenuExt,
 };
 use gpui_kit::{
     AnyElement, AppContext, Context, InteractiveElement, IntoElement, MouseButton, MouseUpEvent,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    point, prelude::FluentBuilder, px,
 };
 
 use super::{Efa, Loaded, Role, chrome, fitting, widgets};
@@ -21,6 +21,25 @@ use crate::ui::widgets::{DropHighlight, TipExt};
 const TAB_H: f32 = 26.;
 const TAB_MAX_W: f32 = 300.;
 const TAB_RENAME_W: f32 = 200.;
+/// How far an arrow at the end of the strip scrolls it.
+const TAB_SCROLL_STEP: f32 = 240.;
+
+/// What the strip last brought into view: the active tab's place, its fit, and whether it is
+/// being renamed, which makes it wider.
+pub(super) type Shown = (usize, usize, bool);
+
+/// How far the tab strip can still scroll to the left and to the right.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Overflow {
+    left: Pixels,
+    right: Pixels,
+}
+
+impl Overflow {
+    fn any(self) -> bool {
+        self.left > px(0.) || self.right > px(0.)
+    }
+}
 
 /// A fit tab being dragged: to reorder tabs, or onto the drop zone to open a new window.
 #[derive(Debug, Clone)]
@@ -84,8 +103,80 @@ impl Efa {
         cx.notify();
     }
 
-    /// The open fits as slim tabs: ship icon, fit name and hull on one line.
-    pub(super) fn fit_tabs(&self, loaded: &Loaded, cx: &mut Context<Self>) -> AnyElement {
+    /// Add a copy of a tab's fit and open it right after that tab.
+    fn duplicate_tab(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.copy_fit(index, cx);
+        let open = &mut self.saved.settings.open;
+        if let Some(at) = open.iter().position(|&i| i == index)
+            && at + 2 < open.len()
+            && let Some(copy) = open.pop()
+        {
+            open.insert(at + 1, copy);
+            self.save();
+        }
+    }
+
+    fn close_tabs_to_right(&mut self, index: usize, cx: &mut Context<Self>) {
+        let open = &mut self.saved.settings.open;
+        let Some(at) = open.iter().position(|&i| i == index) else {
+            return;
+        };
+        open.truncate(at + 1);
+        if self
+            .saved
+            .settings
+            .current
+            .is_none_or(|current| !self.saved.settings.open.contains(&current))
+        {
+            self.saved.settings.current = Some(index);
+        }
+        self.clear_selection();
+        self.changed(cx);
+    }
+
+    fn tab_overflow(&self) -> Overflow {
+        let left = -self.tabs_scroll.offset().x;
+        Overflow {
+            left,
+            right: self.tabs_scroll.max_offset().x - left,
+        }
+    }
+
+    fn scroll_tabs(&mut self, by: f32, cx: &mut Context<Self>) {
+        let offset = self.tabs_scroll.offset();
+        let x = (offset.x - px(by)).clamp(-self.tabs_scroll.max_offset().x, px(0.));
+        self.tabs_scroll.set_offset(point(x, offset.y));
+        cx.notify();
+    }
+
+    /// The open fits as slim tabs: ship icon, fit name and hull on one line. Tabs that do not
+    /// fit scroll, with the wheel or the arrows at the ends, and the active one is kept in view.
+    pub(super) fn fit_tabs(
+        &mut self,
+        loaded: &Loaded,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let settings = &self.saved.settings;
+        let shown = settings.current.and_then(|fit| {
+            let at = settings.open.iter().position(|&i| i == fit)?;
+            Some((at, fit, self.renaming))
+        });
+        if shown != self.tabs_shown {
+            self.tabs_shown = shown;
+            if let Some((at, ..)) = shown {
+                self.tabs_scroll.scroll_to_item(at);
+            }
+        }
+        // How far the strip scrolls is only known once it is laid out, so the arrows are
+        // checked against it again after this frame.
+        let overflow = self.tab_overflow();
+        cx.on_next_frame(window, move |this, _, cx| {
+            if this.tab_overflow() != overflow {
+                cx.notify();
+            }
+        });
+
         let tabs: Vec<AnyElement> = self
             .saved
             .settings
@@ -93,9 +184,28 @@ impl Efa {
             .iter()
             .map(|&i| self.fit_tab(loaded, i, cx))
             .collect();
+        let arrow = |id: &'static str, icon: IconName, by: f32, room: Pixels| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(icon)
+                .disabled(room <= px(0.))
+                .on_click(cx.listener(move |this, _, _, cx| this.scroll_tabs(by, cx)))
+        };
+        let back = arrow(
+            "tabs-back",
+            IconName::ChevronLeft,
+            -TAB_SCROLL_STEP,
+            overflow.left,
+        );
+        let forward = arrow(
+            "tabs-forward",
+            IconName::ChevronRight,
+            TAB_SCROLL_STEP,
+            overflow.right,
+        );
         let theme = cx.theme();
         h_flex()
-            .id("fit-tabs")
             .flex_none()
             .items_center()
             .gap_0p5()
@@ -104,8 +214,19 @@ impl Efa {
             .bg(theme.tab_bar)
             .border_b_1()
             .border_color(theme.border)
-            .overflow_x_scroll()
-            .children(tabs)
+            .when(overflow.any(), |bar| bar.child(back))
+            .child(
+                // Only the tabs scroll: the arrows and the new fit button stay where they are.
+                h_flex()
+                    .id("fit-tabs")
+                    .min_w_0()
+                    .items_center()
+                    .gap_0p5()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tabs_scroll)
+                    .children(tabs),
+            )
+            .when(overflow.any(), |bar| bar.child(forward))
             .child(
                 Button::new("new-fit")
                     .ghost()
@@ -268,6 +389,10 @@ impl Efa {
                             }),
                         ))
                         .item(
+                            widgets::entry(IconName::Copy, "Duplicate")
+                                .on_click(on(Efa::duplicate_tab)),
+                        )
+                        .item(
                             widgets::entry(IconName::ExternalLink, "Open in New Window")
                                 .on_click(on(Efa::open_in_new_window)),
                         )
@@ -276,6 +401,14 @@ impl Efa {
                         .item(
                             widgets::entry(IconName::Close, "Close Others")
                                 .on_click(on(Efa::close_other_fits)),
+                        )
+                        .item(
+                            widgets::entry(IconName::Close, "Close to the Right")
+                                .on_click(on(Efa::close_tabs_to_right)),
+                        )
+                        .item(
+                            widgets::entry(IconName::Close, "Close All")
+                                .on_click(on(|g, _, cx| g.close_all_tabs(cx))),
                         );
                     // The ship's own menu, which used to sit on the header, for the active fit.
                     match ship {

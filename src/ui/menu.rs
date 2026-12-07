@@ -368,7 +368,7 @@ impl Efa {
         }
     }
 
-    fn close_all_tabs(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_all_tabs(&mut self, cx: &mut Context<Self>) {
         self.clear_selection();
         self.saved.settings.open.clear();
         self.saved.settings.current = None;

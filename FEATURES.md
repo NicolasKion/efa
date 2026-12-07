@@ -20,7 +20,7 @@ Legend: `[x]` done, `[~]` partial, `[ ]` missing. "refine:" names the engine API
 - [x] Reopen previous fits on startup as a preference (pyfaGeneralPreferences.py)
 - [x] Rename fit (fitCommands/gui/fitRename.py): double-click the tab, the tab menu, or Rename in the fittings browser
 - [x] Copy/duplicate fit (builtinShipBrowser/fitItem.py): the main menu and Copy in the fittings browser, named "<fit> copy" as in pyfa
-- [~] Reorder tabs by drag, tab tooltips (chrome_tabs.py), tooltips with the fit and hull behind a preference
+- [~] Reorder tabs by drag, tab tooltips (chrome_tabs.py), tooltips with the fit and hull behind a preference; tabs that do not fit scroll with the wheel or the arrows at the ends of the strip, and the active tab is kept in view
 - [x] Open fit in new tab vs same tab (builtinContextMenus/fitOpenNewTab.py): a click in the fittings browser follows the "open in a new page" preference, "Open in new tab" and a middle click always open a tab
 - [x] Undo/redo for every fit change (gui/fitCommands/, mainMenuBar.py): one history per fit, every action and market add, Ctrl+Z/Ctrl+Y
 - [x] Disable fitting restrictions toggle (fitCommands/gui/fitRestrictionToggle.py), per fit in the Fit menu: with restrictions on, modules the ship cannot take are refused (ship group, rig size, max group or type fitted, hardpoints, capital size, subsystem slot); a full rack refuses either way; turning them back on takes off what does not fit, as one undo step

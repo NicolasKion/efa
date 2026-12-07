@@ -288,7 +288,7 @@ Context marketItemGroup (browsing a group) or marketItemMisc (search / recent).
 - Module row State submenu (offline/online/active/overheated): pyfa has no menu for this, it uses clicks on the state column.
 - Fittings browser Delete: pyfa does this with a button on the fit row, not a menu, and asks for confirmation unless Shift is held; efa's menu entry (and Fit > Delete Fit) asks the same way, Shift skips it.
 - Rig/subsystem Remove: same entry as pyfa's fittingModule "Remove Module".
-- Fit tab menu: Rename, Open in New Window, Close, Close Others, then the ship's entries for the active tab. pyfa's tabs have no menu.
+- Fit tab menu: Rename, Duplicate, Open in New Window, Close, Close Others, Close to the Right, Close All, then the ship's entries for the active tab. pyfa's tabs have no menu.
 - Market results: actions on several selected items at once.
 
 # Engine support

@@ -185,6 +185,10 @@ pub struct Efa {
     renaming: bool,
     /// A tab is being dragged, so the tear-off drop zone shows.
     tab_dragging: bool,
+    /// Scrolls the tab strip when the tabs do not fit.
+    tabs_scroll: ScrollHandle,
+    /// The active tab the strip last brought into view, so it only follows a change.
+    tabs_shown: Option<tabs::Shown>,
     /// The title last given to the window, so it is only set when it changes.
     window_title: String,
     loading: Loading,
@@ -405,6 +409,8 @@ impl Efa {
             pending_deletions: Vec::new(),
             renaming: false,
             tab_dragging: false,
+            tabs_scroll: ScrollHandle::new(),
+            tabs_shown: None,
             window_title: String::new(),
             loading: Loading::Pending,
             saved,
@@ -655,7 +661,7 @@ impl Render for Efa {
 
         let center = v_flex()
             .size_full()
-            .child(self.fit_tabs(&loaded, cx))
+            .child(self.fit_tabs(&loaded, window, cx))
             .child(if self.fit().is_some() {
                 // Under the tabs: the split fills what they leave, not the whole column.
                 div()
