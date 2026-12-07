@@ -166,6 +166,8 @@ pub struct CargoPresetEditor {
     tree: ItemTree,
     /// Quantity fields of the selected preset's items.
     quantities: HashMap<TypeId, (Entity<InputState>, Subscription)>,
+    /// The item whose quantity field holds a typed number that is not taken yet.
+    typed: Option<TypeId>,
     focus: FocusHandle,
     notice: Option<SharedString>,
     /// The market column is open in a narrow window, where it is folded away by default.
@@ -198,6 +200,7 @@ impl CargoPresetEditor {
             list_search,
             tree,
             quantities: HashMap::new(),
+            typed: None,
             focus,
             notice: None,
             market_open: false,
@@ -235,6 +238,7 @@ impl CargoPresetEditor {
     fn select(&mut self, name: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected != name {
             self.quantities.clear();
+            self.typed = None;
         }
         self.picked = None;
         self.selected = name;
@@ -531,6 +535,7 @@ impl Render for CargoPresetEditor {
         if self.selected.is_some() && preset.is_none() {
             self.selected = None;
             self.quantities.clear();
+            self.typed = None;
         }
         if let Some(preset) = &preset {
             self.quantities

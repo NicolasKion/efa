@@ -49,7 +49,10 @@ impl CargoPresetEditor {
     ) -> Entity<InputState> {
         if let Some((input, _)) = self.quantities.get(&type_id) {
             let input = input.clone();
-            let typing = input.read(cx).focus_handle(cx).is_focused(window);
+            // A field clicked away from has lost the focus by now but is only taken once its
+            // blur arrives, after this frame: what was typed has to still be in it then.
+            let typing =
+                self.typed == Some(type_id) || input.read(cx).focus_handle(cx).is_focused(window);
             if !typing && input.read(cx).value() != count.to_string().as_str() {
                 input.update(cx, |i, cx| i.set_value(count.to_string(), window, cx));
             }
@@ -59,10 +62,17 @@ impl CargoPresetEditor {
         let subscription = cx.subscribe_in(
             &input,
             window,
-            move |e: &mut Self, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+            move |e: &mut Self, input, event: &InputEvent, window, cx| match event {
+                InputEvent::Change if input.read(cx).focus_handle(cx).is_focused(window) => {
+                    e.typed = Some(type_id);
+                }
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    if e.typed == Some(type_id) {
+                        e.typed = None;
+                    }
                     e.commit_quantity(type_id, window, cx);
                 }
+                _ => {}
             },
         );
         self.quantities
