@@ -17,7 +17,6 @@ use gpui_kit::{
 
 use crate::update::{self, Available, Progress};
 
-const FIRST_CHECK: Duration = Duration::from_secs(10);
 const CHECK_INTERVAL: Duration = Duration::from_hours(1);
 const PROGRESS_TICK: Duration = Duration::from_millis(200);
 
@@ -47,7 +46,7 @@ pub struct Updates {
 impl Updates {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let checker = cx.spawn(async move |this: WeakEntity<Self>, cx| {
-            cx.background_executor().timer(FIRST_CHECK).await;
+            // The first check goes out as soon as the app is up.
             loop {
                 if this.update(cx, Updates::auto_check).is_err() {
                     break;
