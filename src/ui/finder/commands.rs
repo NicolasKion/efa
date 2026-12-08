@@ -138,6 +138,14 @@ pub static COMMANDS: &[CommandDef] = &[
     ),
     command!(
         "Fit",
+        "Import Fittings from pyfa",
+        Database,
+        "saveddata migrate database",
+        ImportPyfa,
+        always
+    ),
+    command!(
+        "Fit",
         "Export Fitting to File",
         FileDown,
         "save xml",

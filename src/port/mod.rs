@@ -11,6 +11,7 @@ pub mod esi;
 pub mod html;
 pub mod multibuy;
 pub mod muta;
+pub mod pyfa;
 pub mod xml;
 
 use serde::{Deserialize, Serialize};

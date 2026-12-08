@@ -38,6 +38,7 @@ gpui_kit::actions!(
         CopyFit,
         PasteFit,
         ImportFits,
+        ImportPyfa,
         ExportFit,
         OpenPreferences,
         ImplantSetEditor,
@@ -209,6 +210,9 @@ impl Efa {
             .on_action(cx.listener(|g, _: &CopyFit, _, cx| g.open_export_window(cx)))
             .on_action(cx.listener(|g, _: &PasteFit, _, cx| g.paste_from_clipboard(cx)))
             .on_action(cx.listener(|_, _: &ImportFits, _, cx| Efa::import_files_dialog(cx)))
+            .on_action(cx.listener(|g, _: &ImportPyfa, window, cx| {
+                g.import_from_pyfa(window, cx);
+            }))
             .on_action(cx.listener(|_, _: &ImportText, window, cx| {
                 Efa::open_import_dialog(window, cx);
             }))
@@ -516,6 +520,11 @@ fn fit_menu(menu: PopupMenu, f: Flags) -> PopupMenu {
         .item(command(IconName::FileText, "From Text…", ImportText))
         .separator()
         .item(command(IconName::FolderOpen, "Import Fittings", ImportFits))
+        .item(command(
+            AssetIcon::Database,
+            "Import from pyfa…",
+            ImportPyfa,
+        ))
         .item(command(IconName::File, "Export Fitting", ExportFit).disabled(!f.has_fit))
         .separator()
         .item(

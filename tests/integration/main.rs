@@ -19,6 +19,7 @@ mod pack;
 mod port;
 mod prices;
 mod profiles;
+mod pyfa;
 mod stats;
 mod subsystems;
 mod surroundings;

@@ -32,6 +32,7 @@ mod preferences;
 mod prices;
 mod profile_editor;
 mod profile_menus;
+mod pyfa;
 mod selection;
 mod shortcuts;
 mod side;

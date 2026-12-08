@@ -230,6 +230,7 @@ Legend: `[x]` done, `[~]` partial, `[ ]` missing. "refine:" names the engine API
 - [x] Mutated item (muta) format (service/port/muta.py): pasting one mutated item fits it into the current fit, drone copy/paste carries mutations; an item link copied from the game is fetched from ESI's dynamic item route and fitted the same way (muta.py parseDynamicItemString, fetchDynamicItem)
 - [x] HTML export of all fits (pyfaHTMLExportPreferences.py), full and minimal; the page opens in the browser once written, which pyfa does not do
 - [x] Export item stats to CSV (gui/itemStats.py)
+- [~] Import from pyfa's database (efa extra; eos/db/saveddata): File > Import from pyfa reads `~/.pyfa/saveddata.db`, or a file picked when there is none, and adds every fit efa does not have yet: modules by position with state, charge, spool and mutations, rigs, subsystems, drones, fighters, cargo, implants, boosters with side effects, notes, mode, damage pattern, target profile, projected items and environments, and the projected and command fits between them. Fighter ability switches, characters, ESI logins and the user's own lists are not imported
 - [x] Export implants/boosters/charges lists (builtinContextMenus/additionsExportAll.py)
 
 ## Item stats window
