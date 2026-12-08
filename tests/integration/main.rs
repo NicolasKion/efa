@@ -22,6 +22,7 @@ mod profiles;
 mod stats;
 mod subsystems;
 mod surroundings;
+mod synchronizer;
 mod validation;
 mod wizard;
 mod wizard_damage;
